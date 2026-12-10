@@ -1,1 +1,3 @@
-// TODO: Implement the event navigation page.
+export default function EventNavigationPage() {
+  return null;
+}

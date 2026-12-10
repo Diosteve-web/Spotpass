@@ -1,1 +1,3 @@
-// TODO: Implement the ticket scanning page.
+export default function ScanPage() {
+  return null;
+}

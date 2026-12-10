@@ -1,1 +1,3 @@
-// TODO: Implement the organizer dashboard.
+export default function OrganizerDashboardPage() {
+  return null;
+}

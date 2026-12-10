@@ -1,1 +1,3 @@
-// TODO: Implement the organizer payments page.
+export default function OrganizerPaymentsPage() {
+  return null;
+}

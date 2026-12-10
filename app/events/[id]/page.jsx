@@ -1,1 +1,3 @@
-// TODO: Implement the event details page.
+export default function EventPage() {
+  return null;
+}

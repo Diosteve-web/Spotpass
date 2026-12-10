@@ -1,1 +1,3 @@
-// TODO: Implement the event creation page.
+export default function CreateEventPage() {
+  return null;
+}

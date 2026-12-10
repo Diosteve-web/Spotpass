@@ -1,1 +1,3 @@
-// TODO: Implement the event chat page.
+export default function EventChatPage() {
+  return null;
+}

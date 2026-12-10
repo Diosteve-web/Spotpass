@@ -1,1 +1,9 @@
-// TODO: Add the Prisma schema.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ... all your models (User, Event, etc.) go here ...
