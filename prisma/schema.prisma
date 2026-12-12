@@ -3,9 +3,8 @@ generator client {
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 enum OrderStatus {
@@ -22,17 +21,23 @@ enum TicketStatus {
   CANCELLED
 }
 
+enum UserRole {
+  STUDENT
+  ORGANIZER
+  ADMIN
+}
 
 model User {
-  id        String    @id @default(uuid()) @db.Uuid
-  email     String    @unique
-  name      String?
-   supabaseId String   @unique @db.Uuid // or String
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  events    Event[]   @relation("EventOrganizer")
-  orders    Order[]
-  messages  Message[]
+  id         String   @id @default(uuid()) @db.Uuid
+  email      String   @unique
+  name       String?
+  supabaseId String   @unique @db.Uuid
+  role       UserRole @default(STUDENT)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  events     Event[]  @relation("EventOrganizer")
+  orders     Order[]
+  messages   Message[]
 }
 
 model Event {
