@@ -3,11 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { ArrowRight, Eye, EyeOff, Moon } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Moon, Sun } from "lucide-react";
+import { useTheme } from "next-themes";
+import AuthVisual from "@/components/AuthVisual";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
   const router = useRouter();
+  const { resolvedTheme, setTheme } = useTheme();
   const supabase = createClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -44,47 +47,20 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="min-h-screen flex bg-[#F7FAF8]">
-      <section className="relative hidden lg:flex lg:w-1/2 overflow-hidden bg-[#06301C]">
-        <div
-          className="absolute inset-0 bg-cover bg-center opacity-40 mix-blend-overlay"
-          style={{
-            backgroundImage:
-              "url('https://images.unsplash.com/photo-1506157786151-b8491531f063?auto=format&fit=crop&w=1400&q=85')",
-          }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#06301C]/20 via-transparent to-[#06301C]/70" />
-        <div className="relative z-10 flex w-full flex-col justify-between p-10 xl:p-14">
-          <Link href="/" className="flex items-center gap-2 text-white">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-xl font-black text-black">
-              S
-            </span>
-            <span className="text-lg font-bold">Spotpass</span>
-          </Link>
-          <div className="mb-10">
-            <p className="mb-3 text-xs font-bold tracking-[0.16em] text-[#3B9D68]">
-              SPOTPASS
-            </p>
-            <h1 className="text-4xl font-black leading-tight text-white xl:text-5xl">
-              Your spot. Your pass.
-            </h1>
-            <p className="mt-4 text-[10px] font-bold tracking-[0.12em] text-white/55">
-              LIVE EVENTS ACROSS LAGOS, IFE, ABUJA &amp; OSOGBO
-            </p>
-          </div>
-        </div>
-      </section>
+    <main className="min-h-screen flex bg-[#F7FAF8] dark:bg-[#07140d]">
+      <AuthVisual />
 
       <section className="relative flex w-full items-center justify-center px-6 py-12 lg:w-1/2">
         <button
           type="button"
-          aria-label="Toggle dark mode"
-          className="absolute right-8 top-8 flex h-10 w-10 items-center justify-center rounded-full border border-white/70 bg-white/80 text-[#06301C] shadow-sm"
+          onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+          aria-label="Toggle theme"
+          className="absolute right-8 top-8 flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-[#06301C] shadow-sm dark:border-white/10 dark:bg-[#10251a] dark:text-white"
         >
-          <Moon size={17} />
+          {resolvedTheme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
         </button>
 
-        <div className="w-full max-w-md">
+        <div className="auth-form-enter w-full max-w-md">
           <div className="mb-8">
             <h2 className="text-4xl font-black tracking-tight text-[#06301C]">
               Welcome{" "}

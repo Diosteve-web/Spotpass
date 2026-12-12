@@ -1,17 +1,41 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { Moon, Sun, Menu } from "lucide-react";
+import {
+  MapPin,
+  Menu,
+  Moon,
+  Plus,
+  SlidersHorizontal,
+  Sun,
+  X,
+} from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 
+type NavItem = { label: string; href: string; protectedRoute?: boolean };
+
+// The screenshot shows four tabs. To bring back more, add a line here, e.g.:
+// { label: "Live Chat", href: "/events/1/chat", protectedRoute: true },
+// { label: "Directions", href: "/directions", protectedRoute: true },
+const NAV_ITEMS: NavItem[] = [
+  { label: "Home", href: "/" },
+  { label: "Explore", href: "/events" },
+  { label: "Event", href: "/my-events", protectedRoute: true },
+  { label: "Scan", href: "/scan", protectedRoute: true },
+];
+
 export default function Navbar() {
   const router = useRouter();
+  const pathname = usePathname();
   const supabase = useMemo(() => createClient(), []);
+
   const [user, setUser] = useState<User | null>(null);
   const [dark, setDark] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [showBanner, setShowBanner] = useState(true);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setUser(data.user));
@@ -25,73 +49,200 @@ export default function Navbar() {
     return () => subscription.unsubscribe();
   }, [supabase]);
 
-  const handleProtectedRoute = (path: string) => {
-    router.push(user ? path : "/login");
-  };
-
-  const name =
+  const name: string =
     user?.user_metadata?.full_name ||
     user?.user_metadata?.name ||
     user?.email?.split("@")[0] ||
     "Guest";
 
-  return (
-    <header className="sticky top-0 z-50 mx-auto w-full max-w-[1180px] px-4 pt-3">
-      <nav className="flex h-16 items-center justify-between rounded-t-[18px] border-b border-slate-100 bg-white px-5 shadow-[0_8px_30px_rgba(15,35,24,0.06)]">
-        <Link href="/" className="flex shrink-0 items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#06301C] text-sm font-black text-white">
-            S
-          </span>
-          <span className="text-sm font-bold text-[#06301C]">Spotpass</span>
-        </Link>
+  const initials =
+    name
+      .split(" ")
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase())
+      .join("") || "G";
 
-        <div className="hidden items-center gap-5 text-xs font-semibold text-slate-600 md:flex">
-          <Link href="/" className="text-[#06301C]">Home</Link>
-          <Link href="/events" className="hover:text-[#06301C]">Explore</Link>
-          <button onClick={() => handleProtectedRoute("/my-events")}>My Events</button>
-          <button onClick={() => handleProtectedRoute("/events/1/chat")}>Live Chat</button>
-          <button onClick={() => handleProtectedRoute("/directions")}>Directions</button>
-          <button onClick={() => handleProtectedRoute("/scan")}>Scan</button>
+  const isActive = (href: string) =>
+    href === "/"
+      ? pathname === "/"
+      : pathname === href || pathname.startsWith(`${href}/`);
+
+  const handleProtectedRoute = (path: string) => {
+    setMenuOpen(false);
+    router.push(user ? path : "/login");
+  };
+
+  // Only toggles the "dark" class; dark styles are not built yet
+  const toggleTheme = () => {
+    const next = !dark;
+    setDark(next);
+    document.documentElement.classList.toggle("dark", next);
+  };
+
+  const tabClass = (active: boolean) =>
+    `rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+      active
+        ? "bg-[#CFEBD9] text-[#06301C]"
+        : "text-slate-600 hover:text-[#06301C]"
+    }`;
+
+  return (
+    <>
+      <header className="sticky top-0 z-50 border-b border-slate-100 bg-white/90 backdrop-blur">
+        <div className="mx-auto flex h-14 max-w-[1180px] items-center justify-between px-4">
+          {/* Logo */}
+          <Link href="/" className="flex shrink-0 items-center gap-2">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0FA958] text-white">
+              <MapPin size={14} />
+            </span>
+            <span className="text-sm font-extrabold tracking-tight text-[#06301C]">
+              Spotpass
+            </span>
+          </Link>
+
+          {/* Center tabs (desktop) */}
+          <nav className="hidden items-center gap-1 rounded-full bg-[#EEF5F0] p-1 md:flex">
+            {NAV_ITEMS.map((item) =>
+              item.protectedRoute ? (
+                <button
+                  key={item.href}
+                  type="button"
+                  onClick={() => handleProtectedRoute(item.href)}
+                  className={tabClass(isActive(item.href))}
+                >
+                  {item.label}
+                </button>
+              ) : (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={tabClass(isActive(item.href))}
+                >
+                  {item.label}
+                </Link>
+              ),
+            )}
+          </nav>
+
+          {/* Right side */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleProtectedRoute("/organizer/create")}
+              className="hidden h-9 items-center gap-1 rounded-full bg-[#06301C] px-4 text-xs font-bold text-white sm:flex"
+            >
+              <Plus size={14} />
+              Create event
+            </button>
+
+            <Link
+              href="/settings"
+              aria-label="Settings"
+              className="hidden h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 sm:flex"
+            >
+              <SlidersHorizontal size={14} />
+            </Link>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Toggle theme"
+              className="hidden h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 sm:flex"
+            >
+              {dark ? <Sun size={14} /> : <Moon size={14} />}
+            </button>
+
+            {user ? (
+              <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1 pr-3 text-xs font-semibold text-[#06301C]">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0FA958] text-[10px] font-bold text-white">
+                  {initials}
+                </span>
+                <span className="hidden sm:inline">
+                  Hi {name.split(" ")[0]}
+                </span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => router.push("/login")}
+                className="h-9 rounded-full border border-slate-200 bg-white px-4 text-xs font-bold text-[#06301C]"
+              >
+                Sign In
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setMenuOpen((open) => !open)}
+              aria-label="Open menu"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 md:hidden"
+            >
+              {menuOpen ? <X size={16} /> : <Menu size={16} />}
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => handleProtectedRoute("/organizer/create")}
-            className="hidden h-9 items-center rounded-full bg-[#06301C] px-4 text-xs font-bold text-white sm:flex"
-          >
-            Create event
-          </button>
+        {/* Mobile menu */}
+        {menuOpen && (
+          <div className="border-t border-slate-100 bg-white px-4 py-3 md:hidden">
+            <div className="flex flex-col gap-1">
+              {NAV_ITEMS.map((item) => {
+                const cls = `rounded-xl px-3 py-2 text-left text-sm font-semibold ${
+                  isActive(item.href)
+                    ? "bg-[#E3F3E9] text-[#06301C]"
+                    : "text-slate-600"
+                }`;
+                return item.protectedRoute ? (
+                  <button
+                    key={item.href}
+                    type="button"
+                    onClick={() => handleProtectedRoute(item.href)}
+                    className={cls}
+                  >
+                    {item.label}
+                  </button>
+                ) : (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMenuOpen(false)}
+                    className={cls}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => handleProtectedRoute("/organizer/create")}
+                className="mt-2 flex h-10 items-center justify-center gap-1 rounded-full bg-[#06301C] text-sm font-bold text-white"
+              >
+                <Plus size={14} />
+                Create event
+              </button>
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* Announcement bar */}
+      {showBanner && (
+        <div className="relative bg-[#06301C] px-10 py-2 text-center text-[11px] font-medium text-white">
+          <p>
+            Live Nigerian events · Instant ₦ NGN tickets, shortest route maps
+            &amp; QR gate check-in.
+          </p>
           <button
             type="button"
-            onClick={() => setDark((current) => !current)}
-            aria-label="Toggle theme"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 text-slate-600"
+            onClick={() => setShowBanner(false)}
+            aria-label="Close announcement"
+            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-white/70 hover:text-white"
           >
-            {dark ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
-          {user ? (
-            <div className="flex h-9 items-center gap-2 rounded-full bg-[#EAF5ED] px-2 pr-3 text-xs font-bold text-[#06301C]">
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#06301C] text-[10px] text-white">
-                {name.charAt(0).toUpperCase()}
-              </span>
-              <span className="hidden sm:inline">Hi {name.split(" ")[0]}</span>
-            </div>
-          ) : (
-            <button
-              onClick={() => router.push("/login")}
-              className="h-9 rounded-full border border-slate-200 px-4 text-xs font-bold text-[#06301C]"
-            >
-              Sign In
-            </button>
-          )}
-          <button aria-label="Open menu" className="md:hidden">
-            <Menu size={20} />
+            <X size={14} />
           </button>
         </div>
-      </nav>
-      <div className="h-7 overflow-hidden rounded-b-sm bg-[#06301C] px-3 text-center text-[9px] font-semibold leading-7 text-white/90">
-        Live Nigerian events - Instant NGN tickets, shortest route maps &amp; QR gate check-in.
-      </div>
-    </header>
+      )}
+    </>
   );
 }
