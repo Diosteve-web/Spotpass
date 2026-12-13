@@ -4,7 +4,6 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 enum OrderStatus {
@@ -46,6 +45,11 @@ model Event {
   title       String
   description String?
   location    String?
+  venuePlaceId String?
+  latitude    Float?
+  longitude   Float?
+  coverImageUrl String?
+  coverImagePublicId String?
   startsAt    DateTime
   endsAt      DateTime?
   createdAt   DateTime     @default(now())

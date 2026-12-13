@@ -2,29 +2,36 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
-import { ArrowRight, Eye, EyeOff, Moon, Sun } from "lucide-react";
-import { useTheme } from "next-themes";
-import AuthVisual from "@/components/AuthVisual";
+import { useMemo, useState, type FormEvent } from "react";
+import { ArrowRight } from "lucide-react";
+import {
+  AuthShell,
+  GoogleButton,
+  OrDivider,
+  PasswordField,
+  authInputClass,
+  authLabelClass,
+  authSubmitClass,
+} from "@/components/AuthShell";
 import { createClient } from "@/lib/supabase/client";
 
 export default function RegisterPage() {
   const router = useRouter();
-  const { resolvedTheme, setTheme } = useTheme();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
     setError("");
+    setNotice("");
 
-    const { error: signUpError } = await supabase.auth.signUp({
+    const { data, error: signUpError } = await supabase.auth.signUp({
       email,
       password,
       options: {
@@ -39,111 +46,108 @@ export default function RegisterPage() {
       return;
     }
 
-    router.push("/");
-    router.refresh();
+    if (data.session) {
+      router.push("/");
+      router.refresh();
+      return;
+    }
+
+    setNotice("Check your email to confirm your account, then sign in.");
+    setLoading(false);
+  }
+
+  async function signUpWithGoogle() {
+    setError("");
+    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback`,
+      },
+    });
+    if (oauthError) setError(oauthError.message);
   }
 
   return (
-    <main className="min-h-screen flex bg-[#F7FAF8] dark:bg-[#07140d]">
-      <AuthVisual />
+    <AuthShell
+      title="Create"
+      accent="account"
+      subtitle="Join Spotpass and start finding your next event."
+      footer={
+        <>
+          Already have an account?{" "}
+          <Link href="/login" className="font-bold text-[#0FA958]">
+            Sign In
+          </Link>
+        </>
+      }
+    >
+      <GoogleButton onClick={signUpWithGoogle} label="Sign up with Google" />
+      <OrDivider text="or sign up with your email" />
 
-      <section className="relative flex w-full items-center justify-center px-6 py-12 lg:w-1/2">
-        <button
-          type="button"
-          onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-          aria-label="Toggle theme"
-          className="absolute right-8 top-8 flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-[#06301C] shadow-sm dark:border-white/10 dark:bg-[#10251a] dark:text-white"
-        >
-          {resolvedTheme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
-        </button>
-
-        <div className="auth-form-enter w-full max-w-md">
-          <div className="mb-8">
-            <h2 className="text-4xl font-black tracking-tight text-[#06301C]">
-              Create{" "}
-              <span className="font-serif italic text-[#0FA958]">account</span>
-            </h2>
-            <p className="mt-2 text-sm text-slate-500">
-              Join SpotPass and start finding your next event.
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <div>
-              <label htmlFor="fullName" className="mb-2 block text-xs font-bold text-slate-700">
-                Full Name
-              </label>
-              <input
-                id="fullName"
-                required
-                value={fullName}
-                onChange={(event) => setFullName(event.target.value)}
-                placeholder="Ada Okafor"
-                className="h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm outline-none focus:border-[#0FA958]"
-              />
-            </div>
-            <div>
-              <label htmlFor="email" className="mb-2 block text-xs font-bold text-slate-700">
-                Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                required
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="ada.okafor@spotpass.ng"
-                className="h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm outline-none focus:border-[#0FA958]"
-              />
-            </div>
-            <div>
-              <label htmlFor="password" className="mb-2 block text-xs font-bold text-slate-700">
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="Create a password"
-                  className="h-12 w-full rounded-xl border border-slate-200 bg-white px-4 pr-12 text-sm outline-none focus:border-[#0FA958]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((current) => !current)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                >
-                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
-              </div>
-            </div>
-
-            {error && (
-              <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#06301C] text-sm font-bold text-white disabled:opacity-70"
-            >
-              {loading ? "Creating account..." : "Create Account"}
-              {!loading && <ArrowRight size={17} />}
-            </button>
-          </form>
-
-          <p className="mt-10 text-center text-xs text-slate-500">
-            Already have an account?{" "}
-            <Link href="/login" className="font-bold text-[#0FA958]">
-              Sign In
-            </Link>
-          </p>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <div>
+          <label htmlFor="fullName" className={`${authLabelClass} mb-2 block`}>
+            Full Name
+          </label>
+          <input
+            id="fullName"
+            required
+            autoComplete="name"
+            value={fullName}
+            onChange={(event) => setFullName(event.target.value)}
+            placeholder="Ada Okafor"
+            className={authInputClass}
+          />
         </div>
-      </section>
-    </main>
+
+        <div>
+          <label htmlFor="email" className={`${authLabelClass} mb-2 block`}>
+            Email
+          </label>
+          <input
+            id="email"
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="ada.okafor@spotpass.ng"
+            className={authInputClass}
+          />
+        </div>
+
+        <PasswordField
+          id="password"
+          value={password}
+          onChange={setPassword}
+          placeholder="Create a password"
+          autoComplete="new-password"
+          minLength={6}
+        />
+
+        {error && (
+          <p
+            role="alert"
+            className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300"
+          >
+            {error}
+          </p>
+        )}
+
+        {notice && (
+          <p
+            role="status"
+            className="rounded-xl bg-[#E3F3E9] px-3 py-2 text-sm text-[#06301C] dark:bg-[#0FA958]/15 dark:text-[#9BE0B4]"
+          >
+            {notice}
+          </p>
+        )}
+
+        <button type="submit" disabled={loading} className={authSubmitClass}>
+          {loading ? "Creating account..." : "Create Account"}
+          {!loading && <ArrowRight size={17} />}
+        </button>
+      </form>
+    </AuthShell>
   );
 }

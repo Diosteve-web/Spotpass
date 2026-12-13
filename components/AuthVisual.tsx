@@ -1,64 +1,68 @@
-import Link from "next/link";
 import Image from "next/image";
+import Link from "next/link";
 
-const tiles = [
-  { src: "/images (1).jpg", className: "col-span-2 row-span-2", delay: "0ms" },
-  { src: "/images (2).jpg", className: "", delay: "80ms" },
-  { src: "/HZCAuycWIAAoNKF.jpg", className: "", delay: "160ms" },
-  { src: "/images.jpg", className: "", delay: "240ms" },
-  { src: "/WhatsApp Image 2026-12-11 at 02.00.15.jpeg", className: "col-span-2", delay: "320ms" },
+const posters = [
+  "/quad-rave.jpg",
+  "/antag-fest.jpg",
+  "/wavestar-ibadan.jpg",
+  "/badagry-to-the-world.jpg",
+  "/antag-fest.jpg",
+  "/quad-rave.jpg",
+  "/wavestar-ibadan.jpg",
+  "/badagry-to-the-world.jpg",
+  "/quad-rave.jpg",
 ];
 
 export default function AuthVisual() {
   return (
-    <section className="relative hidden min-h-screen w-1/2 overflow-hidden bg-[#06301C] lg:flex">
-      <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 gap-2 p-4">
-        {tiles.map((tile) => (
-          <div
-            key={tile.src}
-            className={`auth-tile-enter relative min-h-0 overflow-hidden rounded-[8px] ${tile.className}`}
-            style={{ animationDelay: tile.delay }}
-          >
-            <Image
-              src={tile.src}
-              alt=""
-              fill
-              sizes="50vw"
-              className="object-cover"
-              priority
-            />
-          </div>
-        ))}
-        <div className="auth-tile-enter relative overflow-hidden rounded-[8px]" style={{ animationDelay: "400ms" }}>
-          <Image src="/images (1).jpg" alt="" fill sizes="20vw" className="object-cover" />
+    <aside className="relative hidden min-h-screen w-1/2 overflow-hidden bg-[#06301C] md:block">
+      <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
+        <div className="absolute -left-[10%] -top-[9%] grid h-[120%] w-[125%] -rotate-[5deg] grid-cols-3 gap-3 p-3">
+          {posters.map((src, index) => (
+            <div
+              key={`${src}-${index}`}
+              className="auth-tile-enter relative min-h-[220px] overflow-hidden rounded-[16px] shadow-[0_16px_38px_rgba(0,0,0,0.22)]"
+              style={{ animationDelay: `${index * 70}ms` }}
+            >
+              <Image
+                src={src}
+                alt=""
+                fill
+                sizes="(min-width: 1024px) 22vw, 0px"
+                className="object-cover"
+                priority={index < 3}
+              />
+            </div>
+          ))}
         </div>
-        <div className="auth-tile-enter relative overflow-hidden rounded-[8px]" style={{ animationDelay: "480ms" }}>
-          <Image src="/images (2).jpg" alt="" fill sizes="20vw" className="object-cover" />
-        </div>
+        <div className="absolute inset-0 bg-[#06301C]/20" />
+        <div className="absolute inset-x-0 bottom-0 h-[58%] bg-[linear-gradient(to_top,#06301C_10%,rgba(6,48,28,0.78)_43%,transparent)]" />
       </div>
 
-      <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(6,48,28,0.05)_30%,rgba(6,48,28,0.92)_100%)]" />
+      <Link
+        href="/"
+        className="absolute left-8 top-8 z-10 flex h-10 w-[132px] items-center justify-center overflow-hidden rounded-full bg-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+      >
+        <Image
+          src="/logo.jpeg"
+          alt="Spotpass"
+          width={150}
+          height={86}
+          className="h-10 w-[132px] object-cover"
+        />
+      </Link>
 
-      <div className="relative z-10 flex w-full flex-col justify-between p-10 xl:p-14">
-        <Link href="/" className="flex items-center gap-2 text-white">
-          <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-white text-xl font-black text-[#06301C]">
-            S
-          </span>
-          <span className="text-lg font-bold">Spotpass</span>
-        </Link>
-
-        <div className="mb-10">
-          <p className="mb-3 text-xs font-bold tracking-[0.16em] text-[#78C398]">
-            SPOTPASS
-          </p>
-          <h1 className="text-4xl font-black leading-tight text-white xl:text-5xl">
-            Your spot. Your pass.
-          </h1>
-          <p className="mt-4 text-[10px] font-bold tracking-[0.12em] text-white/65">
-            LIVE EVENTS ACROSS LAGOS, IFE, ABUJA &amp; OSOGBO
-          </p>
-        </div>
+      <div className="absolute inset-x-0 bottom-0 z-10 p-8 xl:p-10">
+        <p className="text-[10px] font-bold tracking-[0.18em] text-[#9BE0B4]">
+          SPOTPASS
+        </p>
+        <h1 className="mt-2 text-4xl font-extrabold leading-tight tracking-tight text-white xl:text-5xl">
+          Your spot. Your pass.
+        </h1>
+        <p className="mt-3 text-[10px] font-semibold tracking-[0.14em] text-white/65">
+          LIVE EVENTS ACROSS LAGOS, IFE, ABUJA &amp; OSOGBO
+        </p>
       </div>
-    </section>
+    </aside>
   );
 }
