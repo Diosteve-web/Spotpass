@@ -1,0 +1,1 @@
+-- No schema changes are required for this migration.
