@@ -23,7 +23,7 @@ type NavItem = { label: string; href: string; protectedRoute?: boolean };
 // { label: "Directions", href: "/directions", protectedRoute: true },
 const NAV_ITEMS: NavItem[] = [
   { label: "Home", href: "/" },
-  { label: "Explore", href: "/events" },
+  { label: "Explore", href: "/explore" },
   { label: "Event", href: "/my-events", protectedRoute: true },
   { label: "Scan", href: "/scan", protectedRoute: true },
 ];

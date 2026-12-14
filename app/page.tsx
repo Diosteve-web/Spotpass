@@ -96,7 +96,7 @@ export default function Home() {
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link
-              href="/events"
+              href="/explore"
               className={`flex h-12 items-center gap-2 rounded-full bg-[#06301C] px-7 text-sm font-bold text-white transition-colors hover:bg-[#0A4328] ${focusRing}`}
             >
               Explore Events
@@ -115,7 +115,7 @@ export default function Home() {
             {["Music", "Talks", "Nights", "Campus"].map((label) => (
               <Link
                 key={label}
-                href="/events"
+                href="/explore"
                 className={`rounded-full border border-[#CFE8D8] bg-white px-4 py-2 text-xs font-bold dark:border-white/10 dark:bg-white/5 dark:text-white ${focusRing}`}
               >
                 {label}
@@ -224,7 +224,7 @@ export default function Home() {
               </p>
             </div>
             <Link
-              href="/events"
+              href="/explore"
               className={`shrink-0 text-sm font-bold text-[#12A44A] hover:underline ${focusRing}`}
             >
               See all events
@@ -365,7 +365,7 @@ export default function Home() {
                 Host an Event
               </Link>
               <Link
-                href="/events"
+                href="/explore"
                 className={`flex h-12 items-center rounded-full border border-white/25 px-7 text-sm font-bold text-white transition-colors hover:bg-white/10 ${focusRing}`}
               >
                 Explore Events
@@ -489,7 +489,7 @@ function EventCard({ event }: { event: SpotEvent }) {
             <>
               {/* TODO: link to the real event page, e.g. /events/<id> */}
               <Link
-                href="/events"
+                href="/explore"
                 className={`flex h-10 flex-1 items-center justify-center rounded-full bg-[#06301C] text-xs font-bold text-white transition-colors hover:bg-[#0A4328] ${focusRing}`}
               >
                 Get tickets

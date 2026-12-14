@@ -435,7 +435,7 @@ export default function CreateEventPage() {
       <main className="min-h-screen bg-[#F6F8F6] px-4 py-8 text-[#153322] dark:bg-[#07140d] dark:text-[#edf8f0] sm:px-6 lg:py-12">
         <div className="mx-auto max-w-6xl">
           <Link
-            href="/events"
+            href="/explore"
             className="mb-6 inline-flex items-center gap-2 text-sm font-semibold text-slate-500 transition hover:text-[#0b6336] dark:text-white/60 dark:hover:text-white"
           >
             <ArrowLeft size={16} />
@@ -883,7 +883,7 @@ export default function CreateEventPage() {
 
               <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                 <Link
-                  href="/events"
+                  href="/explore"
                   className="inline-flex h-12 items-center justify-center rounded-xl border border-[#dbe5dd] px-6 text-sm font-bold text-slate-600 transition hover:bg-white dark:border-white/10 dark:text-white/70 dark:hover:bg-white/5"
                 >
                   Cancel
