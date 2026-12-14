@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type FormEvent } from "react";
+import {
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { ArrowRight } from "lucide-react";
 import {
   AuthShell,
@@ -15,9 +20,23 @@ import {
 } from "@/components/AuthShell";
 import { createClient } from "@/lib/supabase/client";
 
+function subscribeToLocation(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+
+function getLocationError() {
+  return new URLSearchParams(window.location.search).get("error") ?? "";
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
+  const authError = useSyncExternalStore(
+    subscribeToLocation,
+    getLocationError,
+    () => "",
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -44,14 +63,31 @@ export default function LoginPage() {
   }
 
   async function signInWithGoogle() {
+    setLoading(true);
     setError("");
-    const { error: oauthError } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
-      },
-    });
-    if (oauthError) setError(oauthError.message);
+    const redirectUrl = new URL("/auth/callback", window.location.origin);
+    redirectUrl.searchParams.set("next", "/");
+    redirectUrl.searchParams.set("error_return_to", "/login");
+
+    try {
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: redirectUrl.toString(),
+        },
+      });
+      if (oauthError) {
+        setError(oauthError.message);
+        setLoading(false);
+      }
+    } catch (oauthError) {
+      setError(
+        oauthError instanceof Error
+          ? oauthError.message
+          : "Could not start Google sign-in. Please try again.",
+      );
+      setLoading(false);
+    }
   }
 
   return (
@@ -68,7 +104,11 @@ export default function LoginPage() {
         </>
       }
     >
-      <GoogleButton onClick={signInWithGoogle} />
+      <GoogleButton
+        onClick={signInWithGoogle}
+        disabled={loading}
+        label={loading ? "Connecting to Google..." : "Continue with Google"}
+      />
       <OrDivider />
 
       <form onSubmit={signIn} className="space-y-5">
@@ -101,12 +141,12 @@ export default function LoginPage() {
           }
         />
 
-        {error && (
+        {(error || authError) && (
           <p
             role="alert"
             className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300"
           >
-            {error}
+            {error || authError}
           </p>
         )}
 

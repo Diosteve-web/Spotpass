@@ -97,16 +97,19 @@ export function AuthShell({
 
 export function GoogleButton({
   onClick,
-  label = "Continue With Google",
+  label = "Continue with Google",
+  disabled = false,
 }: {
   onClick: () => void;
   label?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex h-11 w-full items-center justify-center gap-3 rounded-full border border-slate-200 bg-white text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 dark:border-white/10 dark:bg-[#10251a] dark:text-white dark:hover:border-white/25"
+      disabled={disabled}
+      className="flex h-11 w-full items-center justify-center gap-3 rounded-full border border-slate-200 bg-white text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 disabled:cursor-not-allowed disabled:opacity-70 dark:border-white/10 dark:bg-[#10251a] dark:text-white dark:hover:border-white/25"
     >
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
         <path

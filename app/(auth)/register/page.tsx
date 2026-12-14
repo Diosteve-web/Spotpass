@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type FormEvent } from "react";
+import {
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { ArrowRight } from "lucide-react";
 import {
   AuthShell,
@@ -15,9 +20,23 @@ import {
 } from "@/components/AuthShell";
 import { createClient } from "@/lib/supabase/client";
 
+function subscribeToLocation(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+
+function getLocationError() {
+  return new URLSearchParams(window.location.search).get("error") ?? "";
+}
+
 export default function RegisterPage() {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
+  const authError = useSyncExternalStore(
+    subscribeToLocation,
+    getLocationError,
+    () => "",
+  );
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -57,14 +76,32 @@ export default function RegisterPage() {
   }
 
   async function signUpWithGoogle() {
+    setLoading(true);
     setError("");
-    const { error: oauthError } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
-      },
-    });
-    if (oauthError) setError(oauthError.message);
+    setNotice("");
+    const redirectUrl = new URL("/auth/callback", window.location.origin);
+    redirectUrl.searchParams.set("next", "/");
+    redirectUrl.searchParams.set("error_return_to", "/register");
+
+    try {
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: redirectUrl.toString(),
+        },
+      });
+      if (oauthError) {
+        setError(oauthError.message);
+        setLoading(false);
+      }
+    } catch (oauthError) {
+      setError(
+        oauthError instanceof Error
+          ? oauthError.message
+          : "Could not start Google sign-in. Please try again.",
+      );
+      setLoading(false);
+    }
   }
 
   return (
@@ -81,7 +118,11 @@ export default function RegisterPage() {
         </>
       }
     >
-      <GoogleButton onClick={signUpWithGoogle} label="Sign up with Google" />
+      <GoogleButton
+        onClick={signUpWithGoogle}
+        disabled={loading}
+        label={loading ? "Connecting to Google..." : "Continue with Google"}
+      />
       <OrDivider text="or sign up with your email" />
 
       <form onSubmit={handleSubmit} className="space-y-5">
@@ -125,12 +166,12 @@ export default function RegisterPage() {
           minLength={6}
         />
 
-        {error && (
+        {(error || authError) && (
           <p
             role="alert"
             className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300"
           >
-            {error}
+            {error || authError}
           </p>
         )}
 
