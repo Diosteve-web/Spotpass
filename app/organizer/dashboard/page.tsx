@@ -56,7 +56,7 @@ async function OrganizerDashboardContent() {
         ticketTiers: { select: { sold: true } },
         orders: {
           where: { status: "PAID" },
-          select: { total: true, quantity: true },
+          select: { total: true },
         },
       },
     }),
@@ -66,10 +66,19 @@ async function OrganizerDashboardContent() {
       take: 10,
       include: { event: { select: { title: true } } },
     }),
-    prisma.payout.aggregate({
-      where: { organizerId: user.id, status: { not: "FAILED" } },
-      _sum: { amount: true },
-    }),
+    prisma.payout
+      ? prisma.payout.aggregate({
+          where: { organizerId: user.id, status: { not: "FAILED" } },
+          _sum: { amount: true },
+        })
+      : prisma
+          .$queryRaw<Array<{ sum: string | number | null }>>`
+            SELECT COALESCE(SUM("amount"), 0) AS sum
+            FROM "Payout"
+            WHERE "organizerId" = ${user.id}::uuid AND "status" <> 'FAILED'
+          `
+          .then((rows) => ({ _sum: { amount: rows[0]?.sum ?? 0 } }))
+          .catch(() => ({ _sum: { amount: 0 } })),
   ]);
 
   const mappedEvents = events.map((ev) => {

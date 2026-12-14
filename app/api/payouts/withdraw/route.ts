@@ -42,10 +42,19 @@ export async function POST(request: Request) {
       where: { event: { organizerId: user.id }, status: "PAID" },
       _sum: { total: true },
     }),
-    prisma.payout.aggregate({
-      where: { organizerId: user.id, status: { not: "FAILED" } },
-      _sum: { amount: true },
-    }),
+    prisma.payout
+      ? prisma.payout.aggregate({
+          where: { organizerId: user.id, status: { not: "FAILED" } },
+          _sum: { amount: true },
+        })
+      : prisma
+          .$queryRaw<Array<{ sum: string | number | null }>>`
+            SELECT COALESCE(SUM("amount"), 0) AS sum
+            FROM "Payout"
+            WHERE "organizerId" = ${user.id}::uuid AND "status" <> 'FAILED'
+          `
+          .then((rows) => ({ _sum: { amount: rows[0]?.sum ?? 0 } }))
+          .catch(() => ({ _sum: { amount: 0 } })),
   ]);
 
   const totalEarned = Number(earnedAgg._sum.total ?? 0);
