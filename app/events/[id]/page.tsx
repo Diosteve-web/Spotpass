@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
 import { ArrowLeft } from "lucide-react";
 import EventDetailClient from "@/components/EventDetailClient";
 import Navbar from "@/components/Navbar";
@@ -12,11 +14,50 @@ function getPricingBadge(prices: number[]) {
   return "Free / Mixed";
 }
 
-export default async function EventPage({
+function EventDetailLoading() {
+  return (
+    <div
+      role="status"
+      className="rounded-3xl border border-gray-100 bg-white px-6 py-12 text-center text-sm text-slate-500 shadow-sm dark:border-white/10 dark:bg-[#10251a] dark:text-white/60"
+    >
+      Loading event details...
+    </div>
+  );
+}
+
+export default function EventPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
+  return (
+    <div className="min-h-screen bg-[#F7FAF8] bg-[radial-gradient(ellipse_at_top,#DDF3E4_0%,#F4FAF6_35%,#F7FAF8_100%)] text-[#06301C] dark:bg-[#07140d] dark:text-[#ECF8F0]">
+      <Navbar />
+      <main className="mx-auto max-w-[1140px] px-4 pb-16 pt-6 sm:px-6">
+        <div className="mb-5">
+          <Link
+            href="/explore"
+            className="inline-flex items-center gap-2 rounded-full border border-[#DCE8E0] bg-white px-4 py-2 text-xs font-bold text-[#06301C] transition hover:bg-[#EEF5F0] dark:border-white/10 dark:bg-white/5 dark:text-white"
+          >
+            <ArrowLeft size={14} />
+            Back to Explore
+          </Link>
+        </div>
+
+        <Suspense fallback={<EventDetailLoading />}>
+          <EventDetailContent params={params} />
+        </Suspense>
+      </main>
+    </div>
+  );
+}
+
+async function EventDetailContent({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  await connection();
   const { id } = await params;
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
@@ -54,55 +95,40 @@ export default async function EventPage({
   );
 
   return (
-    <div className="min-h-screen bg-[#F7FAF8] bg-[radial-gradient(ellipse_at_top,#DDF3E4_0%,#F4FAF6_35%,#F7FAF8_100%)] text-[#06301C] dark:bg-[#07140d] dark:text-[#ECF8F0]">
-      <Navbar />
-      <main className="mx-auto max-w-[1140px] px-4 pb-16 pt-6 sm:px-6">
-        <div className="mb-5">
-          <Link
-            href="/explore"
-            className="inline-flex items-center gap-2 rounded-full border border-[#DCE8E0] bg-white px-4 py-2 text-xs font-bold text-[#06301C] transition hover:bg-[#EEF5F0] dark:border-white/10 dark:bg-white/5 dark:text-white"
-          >
-            <ArrowLeft size={14} />
-            Back to Explore
-          </Link>
-        </div>
-
-        <EventDetailClient
-          event={{
-            id: event.id,
-            title: event.title,
-            description: event.description,
-            location: event.location ?? "",
-            city: event.city,
-            locationType: event.locationType,
-            coverImageUrl: event.coverImageUrl,
-            startsAt: event.startsAt.toISOString(),
-            latitude: event.latitude,
-            longitude: event.longitude,
-            organizerName: event.organizer?.name || "SpotPass Organizer",
-            attendeeCount,
-            pricingBadge: getPricingBadge(prices),
-          }}
-          tiers={event.ticketTiers.map((t) => ({
-            id: t.id,
-            name: t.name,
-            description: t.description,
-            perks: t.perks,
-            price: Number(t.price),
-            quantity: t.quantity,
-            sold: t.sold,
-          }))}
-          initialMessages={event.messages.map((m) => ({
-            id: m.id,
-            eventId: m.eventId,
-            senderId: m.senderId,
-            senderName: m.senderName,
-            role: m.role,
-            content: m.content,
-            createdAt: m.createdAt.toISOString(),
-          }))}
-        />
-      </main>
-    </div>
+    <EventDetailClient
+      event={{
+        id: event.id,
+        title: event.title,
+        description: event.description,
+        location: event.location ?? "",
+        city: event.city,
+        locationType: event.locationType,
+        coverImageUrl: event.coverImageUrl,
+        startsAt: event.startsAt.toISOString(),
+        latitude: event.latitude,
+        longitude: event.longitude,
+        organizerName: event.organizer?.name || "SpotPass Organizer",
+        attendeeCount,
+        pricingBadge: getPricingBadge(prices),
+      }}
+      tiers={event.ticketTiers.map((t) => ({
+        id: t.id,
+        name: t.name,
+        description: t.description,
+        perks: t.perks,
+        price: Number(t.price),
+        quantity: t.quantity,
+        sold: t.sold,
+      }))}
+      initialMessages={event.messages.map((m) => ({
+        id: m.id,
+        eventId: m.eventId,
+        senderId: m.senderId,
+        senderName: m.senderName,
+        role: m.role,
+        content: m.content,
+        createdAt: m.createdAt.toISOString(),
+      }))}
+    />
   );
 }

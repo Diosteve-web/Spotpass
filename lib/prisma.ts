@@ -15,8 +15,12 @@ const globalForPrisma = globalThis as typeof globalThis & {
 const adapter =
   globalForPrisma.prismaAdapter ?? new PrismaPg({ connectionString });
 
-export const prisma =
-  globalForPrisma.prisma ?? new PrismaClient({ adapter });
+const cachedPrisma = globalForPrisma.prisma;
+const hasLatestModels = Boolean(cachedPrisma && "payout" in cachedPrisma);
+
+export const prisma = hasLatestModels
+  ? cachedPrisma!
+  : new PrismaClient({ adapter });
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
