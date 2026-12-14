@@ -16,6 +16,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   UploadCloud,
 } from "lucide-react";
@@ -86,6 +87,9 @@ export default function CreateEventPage() {
   const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
+  const [aiMatch, setAiMatch] = useState<PlaceSuggestion | null>(null);
+  const [aiMatchError, setAiMatchError] = useState("");
+  const [isAiMatching, setIsAiMatching] = useState(false);
   const [coverImage, setCoverImage] = useState<UploadedImage | null>(null);
   const [coverPreview, setCoverPreview] = useState("");
   const [theme, setTheme] = useState("emerald");
@@ -160,7 +164,33 @@ export default function CreateEventPage() {
     setSuggestions([]);
     setIsSearching(false);
     setSearchError("");
+    setAiMatch(null);
+    setAiMatchError("");
     setActiveSuggestion(-1);
+  };
+
+  const findAiPlaceMatch = async () => {
+    const query = locationQuery.trim();
+    if (query.length < 2) return;
+
+    setIsAiMatching(true);
+    setAiMatch(null);
+    setAiMatchError("");
+    try {
+      const { data } = await axios.post<{ place: PlaceSuggestion | null }>(
+        "/api/venues/confirm-place",
+        { query },
+      );
+      if (!data.place) {
+        setAiMatchError("AI could not find a clear match. Choose one of the Geoapify results.");
+        return;
+      }
+      setAiMatch(data.place);
+    } catch (error) {
+      setAiMatchError(getErrorMessage(error, "AI location matching is temporarily unavailable."));
+    } finally {
+      setIsAiMatching(false);
+    }
   };
 
   const setTicketModeAndPrices = (mode: "FREE" | "PAID" | "MIXED") => {
@@ -643,6 +673,8 @@ export default function CreateEventPage() {
                         setLocationQuery("");
                         setSuggestions([]);
                         setSearchError("");
+                        setAiMatch(null);
+                        setAiMatchError("");
                       }}
                       aria-pressed={locationType === format}
                       className={`h-8 rounded-full px-3 text-xs font-bold transition ${
@@ -695,6 +727,8 @@ export default function CreateEventPage() {
                         setSuggestions([]);
                         setIsSearching(false);
                         setSearchError("");
+                        setAiMatch(null);
+                        setAiMatchError("");
                       }}
                       onKeyDown={onLocationKeyDown}
                       placeholder="Search a venue, street, or landmark"
@@ -757,7 +791,49 @@ export default function CreateEventPage() {
                   {!searchError && locationQuery.trim().length > 0 && locationQuery.trim().length < 2 && (
                     <p className="mt-2 text-xs text-slate-400">Type at least 2 characters to search.</p>
                   )}
+                  {locationQuery.trim().length >= 2 && !selectedPlace && (
+                    <button
+                      type="button"
+                      onClick={findAiPlaceMatch}
+                      disabled={isAiMatching}
+                      className="mt-3 inline-flex h-9 items-center gap-2 rounded-full border border-[#cfe4d4] px-3 text-xs font-bold text-[#17643a] transition hover:bg-[#edf8f0] disabled:cursor-wait disabled:opacity-60 dark:border-white/10 dark:text-[#bdeacb] dark:hover:bg-white/5"
+                    >
+                      {isAiMatching ? (
+                        <LoaderCircle size={14} className="animate-spin" />
+                      ) : (
+                        <Sparkles size={14} />
+                      )}
+                      {isAiMatching ? "Finding a match…" : "Find best match with AI"}
+                    </button>
+                  )}
+                  {aiMatchError && (
+                    <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-300">
+                      {aiMatchError}
+                    </p>
+                  )}
                 </div>
+
+                {aiMatch && (
+                  <div className="mt-4 rounded-xl border border-[#cfe4d4] bg-[#f3faf5] p-4 dark:border-[#286743] dark:bg-[#17472d]/30">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-[#17643a] dark:text-[#bdeacb]">
+                      AI suggestion · verify before confirming
+                    </p>
+                    <p className="mt-2 text-sm font-bold">{aiMatch.name}</p>
+                    <p className="mt-1 text-xs leading-5 text-slate-600 dark:text-white/60">
+                      {aiMatch.address}
+                    </p>
+                    <p className="mt-2 text-[11px] text-slate-500 dark:text-white/50">
+                      Coordinates and place details are unchanged from Geoapify.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => selectPlace(aiMatch)}
+                      className="mt-3 h-9 rounded-full bg-[#06301c] px-4 text-xs font-bold text-white transition hover:bg-[#0b6336]"
+                    >
+                      Confirm this location
+                    </button>
+                  </div>
+                )}
 
                 {selectedPlace && (
                   <div className="mt-4 overflow-hidden rounded-xl border border-[#dbe5dd] bg-white dark:border-white/10 dark:bg-white/[0.04]">
