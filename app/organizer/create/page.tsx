@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
 import Navbar from "@/components/Navbar";
+import { getDisplayErrorMessage } from "@/lib/error-message";
 
 type PlaceSuggestion = {
   placeId: string;
@@ -64,13 +65,6 @@ const EVENT_THEMES = [
 ];
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
-
-function getErrorMessage(error: unknown, fallback: string) {
-  if (axios.isAxiosError<{ error?: string }>(error)) {
-    return error.response?.data?.error || fallback;
-  }
-  return error instanceof Error ? error.message : fallback;
-}
 
 export default function CreateEventPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -139,7 +133,7 @@ export default function CreateEventPage() {
       } catch (error) {
         if (!axios.isCancel(error)) {
           setSuggestions([]);
-          setSearchError(getErrorMessage(error, "Location search is temporarily unavailable."));
+          setSearchError(getDisplayErrorMessage(error, "Location search is temporarily unavailable."));
         }
       } finally {
         if (!controller.signal.aborted) setIsSearching(false);
@@ -187,7 +181,7 @@ export default function CreateEventPage() {
       }
       setAiMatch(data.place);
     } catch (error) {
-      setAiMatchError(getErrorMessage(error, "AI location matching is temporarily unavailable."));
+      setAiMatchError(getDisplayErrorMessage(error, "AI location matching is temporarily unavailable."));
     } finally {
       setIsAiMatching(false);
     }
@@ -353,7 +347,7 @@ export default function CreateEventPage() {
       localPreviewRef.current = null;
       setUploadProgress(100);
     } catch (error) {
-      setFormError(getErrorMessage(error, "Could not upload the event poster."));
+      setFormError(getDisplayErrorMessage(error, "Could not upload the event poster."));
     } finally {
       setIsUploading(false);
     }
@@ -409,7 +403,7 @@ export default function CreateEventPage() {
       });
       setPublishedEvent(data.event.title);
     } catch (error) {
-      setFormError(getErrorMessage(error, "Could not create the event."));
+      setFormError(getDisplayErrorMessage(error, "Could not create the event."));
     } finally {
       setIsSubmitting(false);
     }

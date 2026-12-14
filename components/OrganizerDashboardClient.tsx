@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { getDisplayErrorMessage } from "@/lib/error-message";
 
 export type DashboardEventItem = {
   id: string;
@@ -133,11 +134,7 @@ export default function OrganizerDashboardClient({
         `Withdrawal of ${formatNaira(data.payout.amount)} to ${bankName} (${accountNumber}) processed!`,
       );
     } catch (err) {
-      if (axios.isAxiosError<{ error?: string }>(err)) {
-        setWithdrawError(err.response?.data?.error || "Withdrawal failed.");
-      } else {
-        setWithdrawError("Withdrawal failed.");
-      }
+      setWithdrawError(getDisplayErrorMessage(err, "Withdrawal failed."));
     } finally {
       setWithdrawing(false);
     }

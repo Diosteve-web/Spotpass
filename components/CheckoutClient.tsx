@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { getDisplayErrorMessage } from "@/lib/error-message";
 import type { EventTierItem } from "@/components/EventDetailClient";
 
 export type PaymentAlertItem = {
@@ -190,11 +191,7 @@ export default function CheckoutClient({
 
       setIssuedTickets(confirmRes.data.tickets);
     } catch (err) {
-      if (axios.isAxiosError<{ error?: string }>(err)) {
-        setError(err.response?.data?.error || "Could not send transfer alert.");
-      } else {
-        setError("Could not send transfer alert.");
-      }
+      setError(getDisplayErrorMessage(err, "Could not send transfer alert."));
     } finally {
       setLoading(false);
     }
@@ -231,11 +228,7 @@ export default function CheckoutClient({
       }
       setError("Paystack checkout URL was not returned.");
     } catch (err) {
-      if (axios.isAxiosError<{ error?: string }>(err)) {
-        setError(err.response?.data?.error || "Paystack checkout failed.");
-      } else {
-        setError("Paystack checkout failed.");
-      }
+      setError(getDisplayErrorMessage(err, "Paystack checkout failed."));
     } finally {
       setLoading(false);
     }

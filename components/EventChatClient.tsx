@@ -6,6 +6,7 @@ import Link from "next/link";
 import { CalendarDays, Navigation, Send } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { getDisplayErrorMessage } from "@/lib/error-message";
 import type { ChatMessageItem } from "@/components/EventDetailClient";
 
 type ChatGroupItem = {
@@ -82,11 +83,7 @@ export default function EventChatClient({
       );
       setInput("");
     } catch (err) {
-      if (axios.isAxiosError<{ error?: string }>(err)) {
-        setError(err.response?.data?.error || "Sign in to send messages.");
-      } else {
-        setError("Could not send message.");
-      }
+      setError(getDisplayErrorMessage(err, "Could not send message."));
     } finally {
       setSending(false);
     }

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import type { MapPoint } from "@/components/LeafletRouteMap";
+import { getDisplayErrorMessage } from "@/lib/error-message";
 
 const LeafletRouteMap = dynamic(() => import("@/components/LeafletRouteMap"), {
   ssr: false,
@@ -111,11 +112,7 @@ export default function EventDirectionsPageClient({
         setRouteSummary(aiRes.data.routeSummary);
       }
     } catch (err) {
-      if (axios.isAxiosError<{ error?: string }>(err)) {
-        setError(err.response?.data?.error || "Could not generate directions.");
-      } else {
-        setError("Could not generate directions.");
-      }
+      setError(getDisplayErrorMessage(err, "Could not generate directions."));
     } finally {
       setLoading(false);
     }

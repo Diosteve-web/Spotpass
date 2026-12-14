@@ -3,6 +3,7 @@
 import axios from "axios";
 import { Compass, LoaderCircle, MapPin, Navigation, Sparkles } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { getDisplayErrorMessage } from "@/lib/error-message";
 
 type EventDirectionsClientProps = {
   eventId: string;
@@ -53,11 +54,7 @@ export default function EventDirectionsClient({
       setDirections(data.directions);
       setRouteSummary(data.routeSummary);
     } catch (err) {
-      if (axios.isAxiosError<{ error?: string }>(err)) {
-        setError(err.response?.data?.error || "Could not generate directions.");
-      } else {
-        setError("Could not generate directions.");
-      }
+      setError(getDisplayErrorMessage(err, "Could not generate directions."));
     } finally {
       setLoading(false);
     }

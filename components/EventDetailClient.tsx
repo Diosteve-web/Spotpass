@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { getDisplayErrorMessage } from "@/lib/error-message";
 import type { MapPoint } from "@/components/LeafletRouteMap";
 
 const LeafletRouteMap = dynamic(() => import("@/components/LeafletRouteMap"), {
@@ -194,11 +195,7 @@ export default function EventDetailClient({
       );
       setChatInput("");
     } catch (err) {
-      if (axios.isAxiosError<{ error?: string }>(err)) {
-        setChatError(err.response?.data?.error || "Sign in to chat.");
-      } else {
-        setChatError("Could not send message.");
-      }
+      setChatError(getDisplayErrorMessage(err, "Could not send message."));
     } finally {
       setSendingChat(false);
     }
