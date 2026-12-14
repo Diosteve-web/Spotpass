@@ -26,37 +26,59 @@ enum UserRole {
   ADMIN
 }
 
+enum EventLocationType {
+  IN_PERSON
+  VIRTUAL
+}
+
+enum EventTicketMode {
+  FREE
+  PAID
+  MIXED
+}
+
+enum ServiceFeePayer {
+  BUYER
+  ORGANIZER
+}
+
 model User {
-  id         String   @id @default(uuid()) @db.Uuid
-  email      String   @unique
+  id         String    @id @default(uuid()) @db.Uuid
+  email      String    @unique
   name       String?
-  supabaseId String   @unique @db.Uuid
-  role       UserRole @default(STUDENT)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  events     Event[]  @relation("EventOrganizer")
+  supabaseId String    @unique @db.Uuid
+  role       UserRole  @default(STUDENT)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  events     Event[]   @relation("EventOrganizer")
   orders     Order[]
   messages   Message[]
 }
 
 model Event {
-  id          String       @id @default(uuid()) @db.Uuid
-  organizerId String       @db.Uuid
-  title       String
-  description String?
-  location    String?
-  venuePlaceId String?
-  latitude    Float?
-  longitude   Float?
-  coverImageUrl String?
+  id                 String            @id @default(uuid()) @db.Uuid
+  organizerId        String            @db.Uuid
+  title              String
+  description        String?
+  location           String?
+  venuePlaceId       String?
+  latitude           Float?
+  longitude          Float?
+  coverImageUrl      String?
   coverImagePublicId String?
-  startsAt    DateTime
-  endsAt      DateTime?
-  createdAt   DateTime     @default(now())
-  organizer   User         @relation("EventOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
-  ticketTiers TicketTier[]
-  orders      Order[]
-  messages    Message[]
+  locationType       EventLocationType @default(IN_PERSON)
+  virtualUrl         String?
+  isPublic           Boolean           @default(true)
+  theme              String            @default("emerald")
+  ticketMode         EventTicketMode   @default(PAID)
+  serviceFeePayer    ServiceFeePayer   @default(BUYER)
+  startsAt           DateTime
+  endsAt             DateTime?
+  createdAt          DateTime          @default(now())
+  organizer          User              @relation("EventOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
+  ticketTiers        TicketTier[]
+  orders             Order[]
+  messages           Message[]
 
   @@index([organizerId])
 }
@@ -66,6 +88,7 @@ model TicketTier {
   eventId     String   @db.Uuid
   name        String
   description String?
+  perks       String[] @default([])
   price       Decimal  @db.Decimal(10, 2)
   quantity    Int
   sold        Int      @default(0)

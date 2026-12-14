@@ -1,6 +1,0 @@
-ALTER TABLE "Event"
-ADD COLUMN "venuePlaceId" TEXT,
-ADD COLUMN "latitude" DOUBLE PRECISION,
-ADD COLUMN "longitude" DOUBLE PRECISION,
-ADD COLUMN "coverImageUrl" TEXT,
-ADD COLUMN "coverImagePublicId" TEXT;

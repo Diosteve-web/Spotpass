@@ -25,6 +25,14 @@ function cloudinaryImageIsValid(urlValue: string, publicId: string) {
   }
 }
 
+const ALLOWED_THEMES = new Set(["crimson", "amber", "emerald", "violet"]);
+const ALLOWED_TICKET_PERKS = new Set([
+  "Priority Entry",
+  "VIP Lounge",
+  "Free Drink",
+  "Merch Pack",
+]);
+
 export async function POST(request: Request) {
   const user = await getAuthenticatedAppUser();
   if (!user) {
@@ -51,6 +59,12 @@ export async function POST(request: Request) {
   const title = typeof body.title === "string" ? body.title.trim() : "";
   const description =
     typeof body.description === "string" ? body.description.trim() : "";
+  const locationType = body.locationType;
+  const virtualUrl = typeof body.virtualUrl === "string" ? body.virtualUrl.trim() : "";
+  const ticketMode = body.ticketMode;
+  const serviceFeePayer = body.serviceFeePayer;
+  const theme = body.theme;
+  const isPublic = body.isPublic;
   const startsAtValue = typeof body.startsAt === "string" ? body.startsAt : "";
   const endsAtValue =
     typeof body.endsAt === "string" ? body.endsAt : body.endsAt === null ? null : undefined;
@@ -66,6 +80,28 @@ export async function POST(request: Request) {
       { error: "Event description must be 2,000 characters or fewer." },
       { status: 400 },
     );
+  }
+  if (locationType !== "IN_PERSON" && locationType !== "VIRTUAL") {
+    return NextResponse.json({ error: "Choose an event location format." }, { status: 400 });
+  }
+  if (
+    (locationType === "VIRTUAL" && virtualUrl &&
+      (!URL.canParse(virtualUrl) || new URL(virtualUrl).protocol !== "https:")) ||
+    (locationType === "VIRTUAL" && virtualUrl.length > 1000)
+  ) {
+    return NextResponse.json(
+      { error: "Virtual event links must be valid HTTPS URLs." },
+      { status: 400 },
+    );
+  }
+  if (
+    (ticketMode !== "FREE" && ticketMode !== "PAID" && ticketMode !== "MIXED") ||
+    (serviceFeePayer !== "BUYER" && serviceFeePayer !== "ORGANIZER") ||
+    typeof theme !== "string" ||
+    !ALLOWED_THEMES.has(theme) ||
+    typeof isPublic !== "boolean"
+  ) {
+    return NextResponse.json({ error: "Ticket, fee, or event display settings are invalid." }, { status: 400 });
   }
 
   const startsAt = new Date(startsAtValue);
@@ -84,38 +120,94 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Choose an end time after the start time." }, { status: 400 });
   }
 
-  if (!isRecord(body.place)) {
+  let selectedPlace: PlaceSelection | null = null;
+  if (locationType === "IN_PERSON" && !isRecord(body.place)) {
     return NextResponse.json(
       { error: "Choose a location from the search results before saving." },
       { status: 400 },
     );
   }
 
-  const place = body.place;
-  if (
-    typeof place.placeId !== "string" ||
-    typeof place.name !== "string" ||
-    typeof place.address !== "string" ||
-    typeof place.latitude !== "number" ||
-    typeof place.longitude !== "number" ||
-    typeof place.selectionToken !== "string"
-  ) {
-    return NextResponse.json({ error: "The selected location is invalid." }, { status: 400 });
-  }
+  if (locationType === "IN_PERSON") {
+    const place = body.place;
+    if (
+      !isRecord(place) ||
+      typeof place.placeId !== "string" ||
+      typeof place.name !== "string" ||
+      typeof place.address !== "string" ||
+      typeof place.latitude !== "number" ||
+      typeof place.longitude !== "number" ||
+      typeof place.selectionToken !== "string"
+    ) {
+      return NextResponse.json({ error: "The selected location is invalid." }, { status: 400 });
+    }
 
-  const selectedPlace = place as PlaceSelection;
-  try {
-    if (!verifyPlaceSelection(selectedPlace)) {
+    selectedPlace = place as PlaceSelection;
+    try {
+      if (!verifyPlaceSelection(selectedPlace)) {
+        return NextResponse.json(
+          { error: "Please search for and select this location again." },
+          { status: 400 },
+        );
+      }
+    } catch (error) {
+      console.error("Place selection verification failed.", error);
       return NextResponse.json(
-        { error: "Please search for and select this location again." },
-        { status: 400 },
+        { error: "Location verification is not configured." },
+        { status: 503 },
       );
     }
-  } catch (error) {
-    console.error("Place selection verification failed.", error);
+  }
+
+  if (!Array.isArray(body.tickets) || body.tickets.length < 1 || body.tickets.length > 20) {
     return NextResponse.json(
-      { error: "Location verification is not configured." },
-      { status: 503 },
+      { error: "Add between 1 and 20 ticket tiers." },
+      { status: 400 },
+    );
+  }
+
+  const tickets = [];
+  for (const ticket of body.tickets) {
+    if (
+      !isRecord(ticket) ||
+      typeof ticket.name !== "string" ||
+      ticket.name.trim().length < 2 ||
+      ticket.name.trim().length > 80 ||
+      typeof ticket.price !== "number" ||
+      !Number.isFinite(ticket.price) ||
+      ticket.price < 0 ||
+      ticket.price > 99_999_999.99 ||
+      Math.round(ticket.price * 100) !== ticket.price * 100 ||
+      typeof ticket.quantity !== "number" ||
+      !Number.isInteger(ticket.quantity) ||
+      ticket.quantity < 1 ||
+      ticket.quantity > 100_000 ||
+      typeof ticket.description !== "string" ||
+      ticket.description.length > 300 ||
+      !Array.isArray(ticket.perks) ||
+      ticket.perks.some(
+        (perk) => typeof perk !== "string" || !ALLOWED_TICKET_PERKS.has(perk),
+      )
+    ) {
+      return NextResponse.json({ error: "One or more ticket tiers are invalid." }, { status: 400 });
+    }
+    tickets.push({
+      name: ticket.name.trim(),
+      description: ticket.description.trim() || null,
+      price: ticket.price,
+      quantity: ticket.quantity,
+      perks: [...new Set(ticket.perks as string[])],
+    });
+  }
+
+  const prices = tickets.map((ticket) => ticket.price);
+  if (
+    (ticketMode === "FREE" && prices.some((price) => price !== 0)) ||
+    (ticketMode === "PAID" && prices.some((price) => price <= 0))
+  ) {
+    return NextResponse.json(
+      { error: "Ticket prices do not match the selected ticket mode." },
+      { status: 400 },
     );
   }
 
@@ -140,14 +232,21 @@ export async function POST(request: Request) {
         organizerId: user.id,
         title,
         description: description || null,
-        location: selectedPlace.address,
-        venuePlaceId: selectedPlace.placeId,
-        latitude: selectedPlace.latitude,
-        longitude: selectedPlace.longitude,
+        location: selectedPlace?.address ?? "Virtual event",
+        venuePlaceId: selectedPlace?.placeId ?? null,
+        latitude: selectedPlace?.latitude ?? null,
+        longitude: selectedPlace?.longitude ?? null,
         coverImageUrl,
         coverImagePublicId,
+        locationType,
+        virtualUrl: locationType === "VIRTUAL" ? virtualUrl || null : null,
+        isPublic,
+        theme,
+        ticketMode,
+        serviceFeePayer,
         startsAt,
         endsAt,
+        ticketTiers: { create: tickets },
       },
       select: { id: true, title: true },
     });

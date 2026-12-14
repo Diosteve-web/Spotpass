@@ -1,0 +1,19 @@
+CREATE TYPE "EventLocationType" AS ENUM ('IN_PERSON', 'VIRTUAL');
+CREATE TYPE "EventTicketMode" AS ENUM ('FREE', 'PAID', 'MIXED');
+CREATE TYPE "ServiceFeePayer" AS ENUM ('BUYER', 'ORGANIZER');
+
+ALTER TABLE "Event"
+ADD COLUMN "venuePlaceId" TEXT,
+ADD COLUMN "latitude" DOUBLE PRECISION,
+ADD COLUMN "longitude" DOUBLE PRECISION,
+ADD COLUMN "coverImageUrl" TEXT,
+ADD COLUMN "coverImagePublicId" TEXT,
+ADD COLUMN "locationType" "EventLocationType" NOT NULL DEFAULT 'IN_PERSON',
+ADD COLUMN "virtualUrl" TEXT,
+ADD COLUMN "isPublic" BOOLEAN NOT NULL DEFAULT true,
+ADD COLUMN "theme" TEXT NOT NULL DEFAULT 'emerald',
+ADD COLUMN "ticketMode" "EventTicketMode" NOT NULL DEFAULT 'PAID',
+ADD COLUMN "serviceFeePayer" "ServiceFeePayer" NOT NULL DEFAULT 'BUYER';
+
+ALTER TABLE "TicketTier"
+ADD COLUMN "perks" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
