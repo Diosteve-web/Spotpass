@@ -4,15 +4,39 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 enum OrderStatus {
   PENDING
+  AWAITING_VERIFICATION
   PAID
   FAILED
   REFUNDED
   CANCELLED
+}
+
+enum PaymentMethod {
+  BANK_TRANSFER
+  CARD
+}
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+}
+
+enum MessageRole {
+  ORGANIZER
+  ATTENDEE
+  SYSTEM
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
 }
 
 enum TicketStatus {
@@ -54,6 +78,7 @@ model User {
   events     Event[]   @relation("EventOrganizer")
   orders     Order[]
   messages   Message[]
+  payouts    Payout[]
 }
 
 model Event {
@@ -62,11 +87,16 @@ model Event {
   title              String
   description        String?
   location           String?
+  venueName          String?
+  address            String?
+  city               String?
   venuePlaceId       String?
   latitude           Float?
   longitude          Float?
   coverImageUrl      String?
   coverImagePublicId String?
+  category           String            @default("Event")
+  status             EventStatus       @default(PUBLISHED)
   locationType       EventLocationType @default(IN_PERSON)
   virtualUrl         String?
   isPublic           Boolean           @default(true)
@@ -100,18 +130,38 @@ model TicketTier {
 }
 
 model Order {
-  id        String      @id @default(uuid()) @db.Uuid
-  userId    String      @db.Uuid
-  eventId   String      @db.Uuid
-  total     Decimal     @db.Decimal(10, 2)
-  status    OrderStatus @default(PENDING)
-  createdAt DateTime    @default(now())
-  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  event     Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  tickets   Ticket[]
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String        @db.Uuid
+  eventId       String        @db.Uuid
+  tierId        String?       @db.Uuid
+  quantity      Int           @default(1)
+  reference     String?       @unique
+  total         Decimal       @db.Decimal(10, 2)
+  serviceFee    Decimal       @default(0) @db.Decimal(10, 2)
+  paymentMethod PaymentMethod @default(CARD)
+  status        OrderStatus   @default(PENDING)
+  attendeeName  String?
+  attendeeEmail String?
+  createdAt     DateTime      @default(now())
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event         Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  tickets       Ticket[]
 
   @@index([userId])
   @@index([eventId])
+}
+
+model Payout {
+  id            String       @id @default(uuid()) @db.Uuid
+  organizerId   String       @db.Uuid
+  amount        Decimal      @db.Decimal(10, 2)
+  bankName      String
+  accountNumber String
+  status        PayoutStatus @default(PENDING)
+  createdAt     DateTime     @default(now())
+  organizer     User         @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+
+  @@index([organizerId])
 }
 
 model Ticket {
@@ -130,13 +180,15 @@ model Ticket {
 }
 
 model Message {
-  id        String   @id @default(uuid()) @db.Uuid
-  eventId   String   @db.Uuid
-  senderId  String   @db.Uuid
-  content   String
-  createdAt DateTime @default(now())
-  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  id         String      @id @default(uuid()) @db.Uuid
+  eventId    String      @db.Uuid
+  senderId   String      @db.Uuid
+  senderName String      @default("Guest")
+  role       MessageRole @default(ATTENDEE)
+  content    String
+  createdAt  DateTime    @default(now())
+  event      Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  sender     User        @relation(fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([eventId, createdAt])
   @@index([senderId])

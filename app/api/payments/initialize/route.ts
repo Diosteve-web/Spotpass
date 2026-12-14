@@ -1,3 +1,200 @@
-// TODO: Implement payment initialization.
+import axios from "axios";
+import { NextResponse } from "next/server";
+import {
+  calculateServiceFee,
+  fulfillPaidOrder,
+  generateOrderReference,
+} from "@/lib/payments";
+import { prisma } from "@/lib/prisma";
+import { getAuthenticatedAppUser } from "@/lib/server/app-user";
 
-export {};
+type InitializeBody = {
+  eventId?: unknown;
+  tierId?: unknown;
+  quantity?: unknown;
+  email?: unknown;
+  name?: unknown;
+  method?: unknown;
+};
+
+export async function POST(request: Request) {
+  const user = await getAuthenticatedAppUser();
+  if (!user) {
+    return NextResponse.json(
+      { error: "Sign in to purchase tickets." },
+      { status: 401 },
+    );
+  }
+
+  let body: InitializeBody;
+  try {
+    body = (await request.json()) as InitializeBody;
+  } catch {
+    return NextResponse.json(
+      { error: "Request body must be valid JSON." },
+      { status: 400 },
+    );
+  }
+
+  const eventId = typeof body.eventId === "string" ? body.eventId.trim() : "";
+  const tierId = typeof body.tierId === "string" ? body.tierId.trim() : "";
+  const quantity = Number(body.quantity ?? 1);
+  const email =
+    typeof body.email === "string" && body.email.trim()
+      ? body.email.trim()
+      : user.email;
+  const name =
+    typeof body.name === "string" && body.name.trim()
+      ? body.name.trim()
+      : user.name || user.email.split("@")[0];
+  const method = body.method === "BANK_TRANSFER" ? "BANK_TRANSFER" : "CARD";
+
+  if (!eventId || !tierId || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+    return NextResponse.json(
+      { error: "Invalid event, ticket tier, or quantity." },
+      { status: 400 },
+    );
+  }
+
+  const tier = await prisma.ticketTier.findFirst({
+    where: { id: tierId, eventId },
+    include: {
+      event: {
+        select: {
+          id: true,
+          title: true,
+          serviceFeePayer: true,
+          organizer: { select: { name: true } },
+        },
+      },
+    },
+  });
+
+  if (!tier) {
+    return NextResponse.json(
+      { error: "Ticket tier not found for this event." },
+      { status: 404 },
+    );
+  }
+
+  if (tier.sold + quantity > tier.quantity) {
+    return NextResponse.json(
+      { error: "Not enough tickets remaining for this tier." },
+      { status: 400 },
+    );
+  }
+
+  const unitPrice = Number(tier.price);
+  const subtotal = unitPrice * quantity;
+  const serviceFee = calculateServiceFee(subtotal, tier.event.serviceFeePayer);
+  const totalAmount = subtotal + serviceFee;
+  const reference = generateOrderReference();
+
+  const order = await prisma.order.create({
+    data: {
+      userId: user.id,
+      eventId: tier.event.id,
+      tierId: tier.id,
+      quantity,
+      reference,
+      total: totalAmount,
+      serviceFee,
+      paymentMethod: method,
+      status: "PENDING",
+      attendeeName: name,
+      attendeeEmail: email,
+    },
+  });
+
+  // Free RSVP tickets are fulfilled immediately without gateway redirect.
+  if (totalAmount === 0) {
+    const fulfilled = await fulfillPaidOrder(reference);
+    return NextResponse.json({
+      free: true,
+      reference,
+      orderId: order.id,
+      tickets: fulfilled?.tickets ?? [],
+    });
+  }
+
+  if (method === "BANK_TRANSFER") {
+    const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+    return NextResponse.json({
+      method: "BANK_TRANSFER",
+      reference,
+      orderId: order.id,
+      amount: totalAmount,
+      serviceFee,
+      expiresAt,
+      bankDetails: {
+        bankName: "Providus Bank (Spotpass)",
+        accountName: `Spotpass / ${tier.event.organizer?.name || "Organizer"}`,
+        accountNumber: "9901847261",
+      },
+    });
+  }
+
+  const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
+  if (!paystackSecret) {
+    return NextResponse.json(
+      {
+        error:
+          "Paystack is not configured yet (PAYSTACK_SECRET_KEY missing). Use Bank Transfer instead.",
+      },
+      { status: 503 },
+    );
+  }
+
+  const appUrl =
+    process.env.NEXT_PUBLIC_APP_URL ||
+    new URL(request.url).origin;
+
+  try {
+    const paystackRes = await axios.post<{
+      status: boolean;
+      data?: { authorization_url: string; access_code: string; reference: string };
+    }>(
+      "https://api.paystack.co/transaction/initialize",
+      {
+        email,
+        amount: Math.round(totalAmount * 100),
+        reference,
+        callback_url: `${appUrl}/events/${eventId}/checkout?reference=${encodeURIComponent(reference)}`,
+        metadata: {
+          orderId: order.id,
+          eventId,
+          tierId,
+          quantity,
+          attendeeName: name,
+        },
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${paystackSecret}`,
+          "Content-Type": "application/json",
+        },
+        timeout: 10000,
+      },
+    );
+
+    if (!paystackRes.data.status || !paystackRes.data.data?.authorization_url) {
+      return NextResponse.json(
+        { error: "Paystack could not initialize checkout." },
+        { status: 502 },
+      );
+    }
+
+    return NextResponse.json({
+      method: "CARD",
+      reference,
+      orderId: order.id,
+      authorization_url: paystackRes.data.data.authorization_url,
+    });
+  } catch (error) {
+    console.error("Paystack initialization failed.", error);
+    return NextResponse.json(
+      { error: "Could not reach Paystack right now. Try Bank Transfer." },
+      { status: 502 },
+    );
+  }
+}

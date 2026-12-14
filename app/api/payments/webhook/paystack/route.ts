@@ -1,0 +1,34 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { NextResponse } from "next/server";
+import { fulfillPaidOrder } from "@/lib/payments";
+
+export async function POST(request: Request) {
+  const secret = process.env.PAYSTACK_SECRET_KEY;
+  if (!secret) {
+    return NextResponse.json({ error: "Paystack not configured." }, { status: 503 });
+  }
+
+  const signature = request.headers.get("x-paystack-signature") ?? "";
+  const rawBody = await request.text();
+
+  const expectedHash = createHmac("sha512", secret).update(rawBody).digest("hex");
+  const sigBuf = Buffer.from(signature, "utf8");
+  const expBuf = Buffer.from(expectedHash, "utf8");
+
+  if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
+    return NextResponse.json({ error: "Invalid Paystack signature." }, { status: 401 });
+  }
+
+  let payload: { event?: string; data?: { reference?: string } };
+  try {
+    payload = JSON.parse(rawBody) as { event?: string; data?: { reference?: string } };
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+  }
+
+  if (payload.event === "charge.success" && payload.data?.reference) {
+    await fulfillPaidOrder(payload.data.reference);
+  }
+
+  return NextResponse.json({ received: true });
+}
