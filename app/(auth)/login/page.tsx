@@ -29,6 +29,11 @@ function getLocationError() {
   return new URLSearchParams(window.location.search).get("error") ?? "";
 }
 
+function getNextPath() {
+  const next = new URLSearchParams(window.location.search).get("next");
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/explore";
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -58,7 +63,7 @@ export default function LoginPage() {
       return;
     }
 
-    router.push("/");
+    router.push(getNextPath());
     router.refresh();
   }
 
@@ -66,7 +71,7 @@ export default function LoginPage() {
     setLoading(true);
     setError("");
     const redirectUrl = new URL("/auth/callback", window.location.origin);
-    redirectUrl.searchParams.set("next", "/");
+    redirectUrl.searchParams.set("next", "/explore");
     redirectUrl.searchParams.set("error_return_to", "/login");
 
     try {

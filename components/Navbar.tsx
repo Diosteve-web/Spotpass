@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTheme } from "next-themes";
 import {
   Menu,
@@ -33,6 +33,11 @@ export default function Navbar() {
   const pathname = usePathname();
   const supabase = useMemo(() => createClient(), []);
   const { resolvedTheme, setTheme } = useTheme();
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
 
   const [user, setUser] = useState<User | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -127,14 +132,16 @@ export default function Navbar() {
 
           {/* Right side */}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleProtectedRoute("/organizer/create")}
-              className="hidden h-9 items-center gap-1 rounded-full bg-[#06301C] px-4 text-xs font-bold text-white sm:flex"
-            >
-              <Plus size={14} />
-              Create event
-            </button>
+            {pathname !== "/" && (
+              <button
+                type="button"
+                onClick={() => handleProtectedRoute("/organizer/create")}
+                className="hidden h-9 items-center gap-1 rounded-full bg-[#06301C] px-4 text-xs font-bold text-white sm:flex"
+              >
+                <Plus size={14} />
+                Create event
+              </button>
+            )}
 
             <Link
               href="/settings"
@@ -150,7 +157,7 @@ export default function Navbar() {
               aria-label="Toggle theme"
               className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-white/70"
             >
-              {resolvedTheme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+              {mounted && resolvedTheme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
             </button>
 
             {user ? (
@@ -213,14 +220,16 @@ export default function Navbar() {
                   </Link>
                 );
               })}
-              <button
-                type="button"
-                onClick={() => handleProtectedRoute("/organizer/create")}
-                className="mt-2 flex h-10 items-center justify-center gap-1 rounded-full bg-[#06301C] text-sm font-bold text-white"
-              >
-                <Plus size={14} />
-                Create event
-              </button>
+              {pathname !== "/" && (
+                <button
+                  type="button"
+                  onClick={() => handleProtectedRoute("/organizer/create")}
+                  className="mt-2 flex h-10 items-center justify-center gap-1 rounded-full bg-[#06301C] text-sm font-bold text-white"
+                >
+                  <Plus size={14} />
+                  Create event
+                </button>
+              )}
             </div>
           </div>
         )}

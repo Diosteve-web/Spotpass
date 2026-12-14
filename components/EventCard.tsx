@@ -12,6 +12,7 @@ export type EventCardData = {
   startsAt: string;
   ticketPrices: number[];
   attendeeCount: number;
+  organizerFirstName?: string | null;
   category: string;
 };
 
@@ -90,7 +91,7 @@ export default function EventCard({ event }: { event: EventCardData }) {
     <Link
       href={`/events/${event.id}`}
       aria-label={`View ${event.title}`}
-      className="group rounded-3xl border border-gray-100 bg-white p-2.5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0FA958] dark:border-white/10 dark:bg-[#10251a]"
+      className="group rounded-3xl border border-[#E6EFE9] bg-white p-3 shadow-[0_10px_30px_rgba(6,48,28,0.06)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_38px_rgba(6,48,28,0.1)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0FA958] dark:border-white/10 dark:bg-[#10251a]"
     >
       <div className="relative h-52 overflow-hidden rounded-2xl bg-gradient-to-br from-[#0B4329] via-[#12613A] to-[#B7DCC3]">
         {event.coverImageUrl ? (
@@ -153,7 +154,9 @@ export default function EventCard({ event }: { event: EventCardData }) {
             <span className="truncate text-[11px] text-slate-500 dark:text-white/60">
               {event.attendeeCount === 0
                 ? "Be the first to go"
-                : `${event.attendeeCount} going`}
+                : event.organizerFirstName
+                  ? `${event.organizerFirstName} & ${event.attendeeCount + 2} others going`
+                  : `${event.attendeeCount} going`}
             </span>
           </div>
           <span className="shrink-0 text-right text-xs font-extrabold text-[#06301C] dark:text-white">

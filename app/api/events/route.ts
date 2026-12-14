@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { canManageEvents, getAuthenticatedAppUser } from "@/lib/server/app-user";
 import { verifyPlaceSelection, type PlaceSelection } from "@/lib/geoapify";
@@ -251,6 +252,7 @@ export async function POST(request: Request) {
       select: { id: true, title: true },
     });
 
+    revalidatePath("/explore");
     return NextResponse.json({ event }, { status: 201 });
   } catch (error) {
     console.error("Event creation failed.", error);

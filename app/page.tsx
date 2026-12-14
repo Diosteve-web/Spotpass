@@ -96,17 +96,11 @@ export default function Home() {
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link
-              href="/explore"
-              className={`flex h-12 items-center gap-2 rounded-full bg-[#06301C] px-7 text-sm font-bold text-white transition-colors hover:bg-[#0A4328] ${focusRing}`}
+              href="/login?next=/explore"
+              className={`flex h-12 items-center gap-2 rounded-full bg-[#06301C] px-8 text-sm font-bold text-white transition-colors hover:bg-[#0A4328] ${focusRing}`}
             >
-              Explore Events
+              Get started
               <ArrowRight size={16} />
-            </Link>
-            <Link
-              href="/organizer/create"
-              className={`flex h-12 items-center rounded-full border border-slate-300 bg-white px-7 text-sm font-bold text-[#06301C] transition-colors hover:border-[#06301C] dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:border-white/40 ${focusRing}`}
-            >
-              Host an Event
             </Link>
           </div>
 
@@ -359,10 +353,11 @@ export default function Home() {
             </p>
             <div className="relative mt-8 flex flex-wrap justify-center gap-3">
               <Link
-                href="/organizer/create"
-                className={`flex h-12 items-center rounded-full bg-[#F9B22E] px-7 text-sm font-bold text-[#06301C] transition-colors hover:bg-[#FFC24D] ${focusRing}`}
+                href="/login?next=/explore"
+                className={`flex h-12 items-center gap-2 rounded-full bg-[#F9B22E] px-7 text-sm font-bold text-[#06301C] transition-colors hover:bg-[#FFC24D] ${focusRing}`}
               >
-                Host an Event
+                Get started
+                <ArrowRight size={16} />
               </Link>
               <Link
                 href="/explore"

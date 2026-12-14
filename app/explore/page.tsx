@@ -100,7 +100,7 @@ function ExploreLoading() {
 
 export default function ExplorePage({ searchParams }: ExplorePageProps) {
   return (
-    <div className="min-h-screen bg-[#F7FAF8] text-[#06301C] dark:bg-[#07140d] dark:text-[#ECF8F0]">
+    <div className="min-h-screen bg-[#F7FAF8] bg-[radial-gradient(ellipse_at_top,#DDF3E4_0%,#F4FAF6_35%,#F7FAF8_100%)] text-[#06301C] dark:bg-[#07140d] dark:bg-[radial-gradient(ellipse_at_top,#103522_0%,#0B1B12_35%,#07140D_100%)] dark:text-[#ECF8F0]">
       <Navbar />
       <Suspense fallback={<ExploreLoading />}>
         <ExploreEvents searchParams={searchParams} />
@@ -129,13 +129,15 @@ async function ExploreEvents({ searchParams }: ExplorePageProps) {
   let loadError = false;
 
   try {
+    const cutoff = new Date(Date.now() - 2 * 3_600_000);
     const rows = await prisma.event.findMany({
       where: {
         isPublic: true,
-        startsAt: { gte: new Date() },
+        OR: [{ endsAt: { gte: new Date() } }, { startsAt: { gte: cutoff } }],
       },
       orderBy: { startsAt: "asc" },
       include: {
+        organizer: { select: { name: true } },
         ticketTiers: { select: { price: true } },
         orders: {
           where: { status: "PAID" },
@@ -163,6 +165,7 @@ async function ExploreEvents({ searchParams }: ExplorePageProps) {
         (total, order) => total + order._count.tickets,
         0,
       ),
+      organizerFirstName: event.organizer?.name?.trim().split(/\s+/)[0] || null,
       category: inferCategory(event.title, event.description),
     }));
   } catch (error) {
@@ -207,7 +210,7 @@ async function ExploreEvents({ searchParams }: ExplorePageProps) {
 
         <section
           aria-label="Search and filter events"
-          className="rounded-3xl border border-gray-100 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#10251a] sm:p-5"
+          className="rounded-3xl border border-[#E6EFE9] bg-white p-4 shadow-[0_10px_30px_rgba(6,48,28,0.05)] dark:border-white/10 dark:bg-[#10251a] sm:p-5"
         >
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <form action="/explore" method="get" className="min-w-0 flex-1">

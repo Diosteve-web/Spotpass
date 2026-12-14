@@ -66,7 +66,7 @@ export default function RegisterPage() {
     }
 
     if (data.session) {
-      router.push("/");
+      router.push("/explore");
       router.refresh();
       return;
     }
@@ -80,7 +80,7 @@ export default function RegisterPage() {
     setError("");
     setNotice("");
     const redirectUrl = new URL("/auth/callback", window.location.origin);
-    redirectUrl.searchParams.set("next", "/");
+    redirectUrl.searchParams.set("next", "/explore");
     redirectUrl.searchParams.set("error_return_to", "/register");
 
     try {

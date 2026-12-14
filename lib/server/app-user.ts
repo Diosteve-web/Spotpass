@@ -23,5 +23,5 @@ export async function getAuthenticatedAppUser() {
 }
 
 export function canManageEvents(role: string) {
-  return role === "ORGANIZER" || role === "ADMIN";
+  return role === "STUDENT" || role === "ORGANIZER" || role === "ADMIN";
 }
