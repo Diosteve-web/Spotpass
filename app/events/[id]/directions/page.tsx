@@ -51,16 +51,34 @@ async function EventDirectionsContent({
   await connection();
   const { id } = await params;
 
-  const event = await prisma.event.findUnique({
-    where: { id },
-    select: {
-      id: true,
-      title: true,
-      location: true,
-      latitude: true,
-      longitude: true,
-    },
-  });
+  let event;
+  try {
+    event = await prisma.event.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        title: true,
+        location: true,
+        latitude: true,
+        longitude: true,
+      },
+    });
+  } catch (error) {
+    console.error("Directions could not be loaded.", error);
+    return (
+      <div
+        role="alert"
+        className="rounded-3xl border border-red-100 bg-white px-6 py-12 text-center shadow-sm dark:border-red-400/20 dark:bg-[#10251a]"
+      >
+        <p className="text-base font-bold text-[#06301C] dark:text-white">
+          Database is temporarily unreachable.
+        </p>
+        <p className="mt-2 text-sm text-slate-500 dark:text-white/60">
+          Your Neon database may be waking up or offline. Please refresh in a few seconds.
+        </p>
+      </div>
+    );
+  }
 
   if (!event) {
     notFound();

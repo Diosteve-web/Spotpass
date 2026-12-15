@@ -44,30 +44,56 @@ async function EventChatContent({
   const { id } = await params;
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-  const [event, activeGroups] = await Promise.all([
-    prisma.event.findUnique({
-      where: { id },
-      include: {
-        messages: {
-          where: { createdAt: { gte: since24h } },
-          orderBy: { createdAt: "asc" },
-          take: 100,
-        },
-      },
-    }),
-    prisma.event.findMany({
-      where: { isPublic: true },
-      orderBy: { startsAt: "asc" },
-      take: 8,
-      include: {
-        _count: {
-          select: {
-            messages: { where: { createdAt: { gte: since24h } } },
+  let event;
+  let activeGroups: Array<{
+    id: string;
+    title: string;
+    location: string | null;
+    coverImageUrl: string | null;
+    _count: { messages: number };
+  }> = [];
+
+  try {
+    [event, activeGroups] = await Promise.all([
+      prisma.event.findUnique({
+        where: { id },
+        include: {
+          messages: {
+            where: { createdAt: { gte: since24h } },
+            orderBy: { createdAt: "asc" },
+            take: 100,
           },
         },
-      },
-    }),
-  ]);
+      }),
+      prisma.event.findMany({
+        where: { isPublic: true },
+        orderBy: { startsAt: "asc" },
+        take: 8,
+        include: {
+          _count: {
+            select: {
+              messages: { where: { createdAt: { gte: since24h } } },
+            },
+          },
+        },
+      }),
+    ]);
+  } catch (error) {
+    console.error("Live chat could not be loaded.", error);
+    return (
+      <div
+        role="alert"
+        className="rounded-3xl border border-red-100 bg-white px-6 py-12 text-center shadow-sm dark:border-red-400/20 dark:bg-[#10251a]"
+      >
+        <p className="text-base font-bold text-[#06301C] dark:text-white">
+          Database is temporarily unreachable.
+        </p>
+        <p className="mt-2 text-sm text-slate-500 dark:text-white/60">
+          Your Neon database may be waking up or offline. Please refresh in a few seconds.
+        </p>
+      </div>
+    );
+  }
 
   if (!event) {
     notFound();

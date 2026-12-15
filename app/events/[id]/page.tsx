@@ -61,28 +61,46 @@ async function EventDetailContent({
   const { id } = await params;
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-  const event = await prisma.event.findUnique({
-    where: { id },
-    include: {
-      organizer: { select: { name: true } },
-      ticketTiers: { orderBy: { price: "asc" } },
-      orders: {
-        where: { status: "PAID" },
-        select: {
-          _count: {
-            select: {
-              tickets: { where: { status: { in: ["VALID", "USED"] } } },
+  let event;
+  try {
+    event = await prisma.event.findUnique({
+      where: { id },
+      include: {
+        organizer: { select: { name: true } },
+        ticketTiers: { orderBy: { price: "asc" } },
+        orders: {
+          where: { status: "PAID" },
+          select: {
+            _count: {
+              select: {
+                tickets: { where: { status: { in: ["VALID", "USED"] } } },
+              },
             },
           },
         },
+        messages: {
+          where: { createdAt: { gte: since24h } },
+          orderBy: { createdAt: "asc" },
+          take: 40,
+        },
       },
-      messages: {
-        where: { createdAt: { gte: since24h } },
-        orderBy: { createdAt: "asc" },
-        take: 40,
-      },
-    },
-  });
+    });
+  } catch (error) {
+    console.error("Event detail could not be loaded.", error);
+    return (
+      <div
+        role="alert"
+        className="rounded-3xl border border-red-100 bg-white px-6 py-12 text-center shadow-sm dark:border-red-400/20 dark:bg-[#10251a]"
+      >
+        <p className="text-base font-bold text-[#06301C] dark:text-white">
+          Database is temporarily unreachable.
+        </p>
+        <p className="mt-2 text-sm text-slate-500 dark:text-white/60">
+          Your Neon database may be waking up or offline. Please refresh in a few seconds.
+        </p>
+      </div>
+    );
+  }
 
   if (!event) {
     notFound();

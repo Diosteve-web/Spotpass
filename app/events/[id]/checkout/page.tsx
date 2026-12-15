@@ -49,29 +49,47 @@ async function CheckoutContent({
   await connection();
   const { id } = await params;
   const query = await searchParams;
-  const currentUser = await getAuthenticatedAppUser();
-
-  const event = await prisma.event.findUnique({
-    where: { id },
-    include: {
-      organizer: { select: { name: true } },
-      ticketTiers: { orderBy: { price: "asc" } },
-      orders: {
-        where: { status: "PAID" },
-        orderBy: { createdAt: "desc" },
-        take: 5,
-        select: {
-          id: true,
-          reference: true,
-          attendeeName: true,
-          total: true,
-          paymentMethod: true,
-          status: true,
-          createdAt: true,
+  let currentUser = null;
+  let event;
+  try {
+    currentUser = await getAuthenticatedAppUser();
+    event = await prisma.event.findUnique({
+      where: { id },
+      include: {
+        organizer: { select: { name: true } },
+        ticketTiers: { orderBy: { price: "asc" } },
+        orders: {
+          where: { status: "PAID" },
+          orderBy: { createdAt: "desc" },
+          take: 5,
+          select: {
+            id: true,
+            reference: true,
+            attendeeName: true,
+            total: true,
+            paymentMethod: true,
+            status: true,
+            createdAt: true,
+          },
         },
       },
-    },
-  });
+    });
+  } catch (error) {
+    console.error("Checkout could not be loaded.", error);
+    return (
+      <div
+        role="alert"
+        className="rounded-3xl border border-red-100 bg-white px-6 py-12 text-center shadow-sm dark:border-red-400/20 dark:bg-[#10251a]"
+      >
+        <p className="text-base font-bold text-[#06301C] dark:text-white">
+          Database is temporarily unreachable.
+        </p>
+        <p className="mt-2 text-sm text-slate-500 dark:text-white/60">
+          Your Neon database may be waking up or offline. Please refresh in a few seconds.
+        </p>
+      </div>
+    );
+  }
 
   if (!event) {
     notFound();

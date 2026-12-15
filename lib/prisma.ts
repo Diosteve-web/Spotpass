@@ -1,5 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
+import { Pool } from "pg";
 
 const connectionString = process.env.DATABASE_URL;
 
@@ -9,11 +10,24 @@ if (!connectionString) {
 
 const globalForPrisma = globalThis as typeof globalThis & {
   prisma?: PrismaClient;
+  prismaPool?: Pool;
   prismaAdapter?: PrismaPg;
 };
 
-const adapter =
-  globalForPrisma.prismaAdapter ?? new PrismaPg({ connectionString });
+const pool =
+  globalForPrisma.prismaPool ??
+  new Pool({
+    connectionString,
+    max: 5,
+    connectionTimeoutMillis: 15_000,
+    idleTimeoutMillis: 30_000,
+  });
+
+pool.on("error", (err) => {
+  console.warn("PostgreSQL pool error:", err.message);
+});
+
+const adapter = globalForPrisma.prismaAdapter ?? new PrismaPg(pool);
 
 const cachedPrisma = globalForPrisma.prisma;
 const hasLatestModels = Boolean(cachedPrisma && "payout" in cachedPrisma);
@@ -24,6 +38,7 @@ export const prisma = hasLatestModels
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
+  globalForPrisma.prismaPool = pool;
   globalForPrisma.prismaAdapter = adapter;
 }
 

@@ -43,43 +43,82 @@ export default function OrganizerDashboardPage() {
 async function OrganizerDashboardContent() {
   await connection();
 
-  const user = await getAuthenticatedAppUser();
+  let user;
+  try {
+    user = await getAuthenticatedAppUser();
+  } catch (error) {
+    console.error("Dashboard auth/DB lookup failed.", error);
+    return (
+      <div
+        role="alert"
+        className="rounded-3xl border border-red-100 bg-white px-6 py-12 text-center shadow-sm dark:border-red-400/20 dark:bg-[#10251a]"
+      >
+        <p className="text-base font-bold text-[#06301C] dark:text-white">
+          Database is temporarily unreachable.
+        </p>
+        <p className="mt-2 text-sm text-slate-500 dark:text-white/60">
+          Your Neon database may be waking up or offline. Please refresh in a few seconds.
+        </p>
+      </div>
+    );
+  }
+
   if (!user) {
     redirect("/login?next=/organizer/dashboard");
   }
 
-  const [events, recentOrders, withdrawnAgg] = await Promise.all([
-    prisma.event.findMany({
-      where: { organizerId: user.id },
-      orderBy: { startsAt: "asc" },
-      include: {
-        ticketTiers: { select: { sold: true } },
-        orders: {
-          where: { status: "PAID" },
-          select: { total: true },
+  let events;
+  let recentOrders;
+  let withdrawnAgg;
+  try {
+    [events, recentOrders, withdrawnAgg] = await Promise.all([
+      prisma.event.findMany({
+        where: { organizerId: user.id },
+        orderBy: { startsAt: "asc" },
+        include: {
+          ticketTiers: { select: { sold: true } },
+          orders: {
+            where: { status: "PAID" },
+            select: { total: true },
+          },
         },
-      },
-    }),
-    prisma.order.findMany({
-      where: { event: { organizerId: user.id }, status: "PAID" },
-      orderBy: { createdAt: "desc" },
-      take: 10,
-      include: { event: { select: { title: true } } },
-    }),
-    prisma.payout
-      ? prisma.payout.aggregate({
-          where: { organizerId: user.id, status: { not: "FAILED" } },
-          _sum: { amount: true },
-        })
-      : prisma
-          .$queryRaw<Array<{ sum: string | number | null }>>`
-            SELECT COALESCE(SUM("amount"), 0) AS sum
-            FROM "Payout"
-            WHERE "organizerId" = ${user.id}::uuid AND "status" <> 'FAILED'
-          `
-          .then((rows) => ({ _sum: { amount: rows[0]?.sum ?? 0 } }))
-          .catch(() => ({ _sum: { amount: 0 } })),
-  ]);
+      }),
+      prisma.order.findMany({
+        where: { event: { organizerId: user.id }, status: "PAID" },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+        include: { event: { select: { title: true } } },
+      }),
+      prisma.payout
+        ? prisma.payout.aggregate({
+            where: { organizerId: user.id, status: { not: "FAILED" } },
+            _sum: { amount: true },
+          })
+        : prisma
+            .$queryRaw<Array<{ sum: string | number | null }>>`
+              SELECT COALESCE(SUM("amount"), 0) AS sum
+              FROM "Payout"
+              WHERE "organizerId" = ${user.id}::uuid AND "status" <> 'FAILED'
+            `
+            .then((rows) => ({ _sum: { amount: rows[0]?.sum ?? 0 } }))
+            .catch(() => ({ _sum: { amount: 0 } })),
+    ]);
+  } catch (error) {
+    console.error("Dashboard data could not be loaded.", error);
+    return (
+      <div
+        role="alert"
+        className="rounded-3xl border border-red-100 bg-white px-6 py-12 text-center shadow-sm dark:border-red-400/20 dark:bg-[#10251a]"
+      >
+        <p className="text-base font-bold text-[#06301C] dark:text-white">
+          Database is temporarily unreachable.
+        </p>
+        <p className="mt-2 text-sm text-slate-500 dark:text-white/60">
+          Your Neon database may be waking up or offline. Please refresh in a few seconds.
+        </p>
+      </div>
+    );
+  }
 
   const mappedEvents = events.map((ev) => {
     const revenue = ev.orders.reduce((sum, o) => sum + Number(o.total), 0);
