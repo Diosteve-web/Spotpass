@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTheme } from "@/components/ThemeProvider";
 import {
   Menu,
@@ -29,6 +29,43 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export default function Navbar() {
+  return (
+    <Suspense fallback={<NavbarFallback />}>
+      <NavbarContent />
+    </Suspense>
+  );
+}
+
+function NavbarFallback() {
+  return (
+    <>
+      <header className="sticky top-0 z-50 border-b border-slate-100 bg-white/90 backdrop-blur dark:border-white/10 dark:bg-[#09180f]/95">
+        <div className="mx-auto flex h-14 max-w-[1180px] items-center justify-between px-4">
+          <Link href="/" className="flex shrink-0 items-center gap-2">
+            <Image
+              src="/logo.jpeg"
+              alt="Spotpass"
+              width={150}
+              height={86}
+              priority
+              className="h-9 w-[132px] rounded-md object-cover"
+            />
+          </Link>
+          <nav className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-white/65">
+            <Link href="/">Home</Link>
+            <Link href="/explore">Explore</Link>
+          </nav>
+        </div>
+      </header>
+      <div className="bg-[#06301C] px-10 py-2 text-center text-[11px] font-medium text-white">
+        Live Nigerian events · Instant ₦ NGN tickets, shortest route maps
+        &amp; QR gate check-in.
+      </div>
+    </>
+  );
+}
+
+function NavbarContent() {
   const router = useRouter();
   const pathname = usePathname();
   const supabase = useMemo(() => createClient(), []);
