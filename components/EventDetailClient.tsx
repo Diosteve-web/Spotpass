@@ -19,9 +19,9 @@ import {
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { getDisplayErrorMessage } from "@/lib/error-message";
-import type { MapPoint } from "@/components/LeafletRouteMap";
+import type { MapPoint } from "@/components/MapLibreRouteMap";
 
-const LeafletRouteMap = dynamic(() => import("@/components/LeafletRouteMap"), {
+const EventRouteMap = dynamic(() => import("@/components/MapLibreRouteMap"), {
   ssr: false,
   loading: () => (
     <div className="flex h-52 items-center justify-center rounded-2xl border border-[#DCE8E0] bg-[#EEF5F0] text-xs font-medium text-slate-500">
@@ -452,7 +452,7 @@ export default function EventDetailClient({
                 </div>
               </div>
 
-              <LeafletRouteMap
+              <EventRouteMap
                 userPoint={userPoint}
                 venuePoint={venuePoint}
                 heightClass="h-52"

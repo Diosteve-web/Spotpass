@@ -10,10 +10,10 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import type { MapPoint } from "@/components/LeafletRouteMap";
 import { getDisplayErrorMessage } from "@/lib/error-message";
+import type { MapPoint } from "@/components/MapLibreRouteMap";
 
-const LeafletRouteMap = dynamic(() => import("@/components/LeafletRouteMap"), {
+const EventRouteMap = dynamic(() => import("@/components/MapLibreRouteMap"), {
   ssr: false,
   loading: () => (
     <div className="flex h-[440px] items-center justify-center rounded-3xl border border-[#DCE8E0] bg-[#EEF5F0] text-sm font-medium text-slate-500">
@@ -284,7 +284,7 @@ export default function EventDirectionsPageClient({
 
       {/* Right Card: Interactive React-Leaflet Map */}
       <section className="rounded-3xl border border-gray-100 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-[#10251a] lg:col-span-7">
-        <LeafletRouteMap
+        <EventRouteMap
           userPoint={userPoint}
           venuePoint={venuePoint}
           routeCoords={routeCoords}

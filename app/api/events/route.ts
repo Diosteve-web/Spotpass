@@ -214,18 +214,19 @@ export async function POST(request: Request) {
 
   let coverImageUrl: string | null = null;
   let coverImagePublicId: string | null = null;
-  if (body.coverImage !== undefined && body.coverImage !== null) {
-    if (
-      !isRecord(body.coverImage) ||
-      typeof body.coverImage.url !== "string" ||
-      typeof body.coverImage.publicId !== "string" ||
-      !cloudinaryImageIsValid(body.coverImage.url, body.coverImage.publicId)
-    ) {
-      return NextResponse.json({ error: "The uploaded event poster is invalid." }, { status: 400 });
-    }
-    coverImageUrl = body.coverImage.url;
-    coverImagePublicId = body.coverImage.publicId;
+  if (
+    !isRecord(body.coverImage) ||
+    typeof body.coverImage.url !== "string" ||
+    typeof body.coverImage.publicId !== "string" ||
+    !cloudinaryImageIsValid(body.coverImage.url, body.coverImage.publicId)
+  ) {
+    return NextResponse.json(
+      { error: "Upload a valid event cover before publishing." },
+      { status: 400 },
+    );
   }
+  coverImageUrl = body.coverImage.url;
+  coverImagePublicId = body.coverImage.publicId;
 
   try {
     const event = await prisma.event.create({

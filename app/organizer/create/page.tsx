@@ -360,6 +360,10 @@ export default function CreateEventPage() {
       setFormError("Choose a location from the search results.");
       return;
     }
+    if (!coverImage) {
+      setFormError("Upload an event cover before publishing.");
+      return;
+    }
     if (!tickets.length) {
       setFormError("Add at least one ticket tier before publishing.");
       return;
@@ -496,7 +500,7 @@ export default function CreateEventPage() {
                       </span>
                       <span className="text-sm font-bold">Add an event cover</span>
                       <span className="mt-1 text-xs text-slate-500 dark:text-white/50">
-                        JPG, PNG, or WebP · up to 5 MB
+                        Required · JPG, PNG, or WebP · up to 5 MB
                       </span>
                     </div>
                   )}

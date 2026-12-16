@@ -8,6 +8,17 @@ if (!connectionString) {
   throw new Error("DATABASE_URL is not set");
 }
 
+function getConnectionStringWithExplicitSslMode(value: string) {
+  const url = new URL(value);
+  const sslMode = url.searchParams.get("sslmode")?.toLowerCase();
+
+  if (sslMode && ["prefer", "require", "verify-ca"].includes(sslMode)) {
+    url.searchParams.set("sslmode", "verify-full");
+  }
+
+  return url.toString();
+}
+
 const globalForPrisma = globalThis as typeof globalThis & {
   prisma?: PrismaClient;
   prismaPool?: Pool;
@@ -17,7 +28,7 @@ const globalForPrisma = globalThis as typeof globalThis & {
 const pool =
   globalForPrisma.prismaPool ??
   new Pool({
-    connectionString,
+    connectionString: getConnectionStringWithExplicitSslMode(connectionString),
     max: 5,
     connectionTimeoutMillis: 15_000,
     idleTimeoutMillis: 30_000,
