@@ -60,7 +60,7 @@ async function EventChatContent({
         include: {
           messages: {
             where: { createdAt: { gte: since24h } },
-            orderBy: { createdAt: "asc" },
+            orderBy: { createdAt: "desc" },
             take: 100,
           },
         },
@@ -124,7 +124,7 @@ async function EventChatContent({
           coverImageUrl: g.coverImageUrl,
           messageCount: g._count.messages,
         }))}
-        initialMessages={event.messages.map((m) => ({
+        initialMessages={event.messages.slice().reverse().map((m) => ({
           id: m.id,
           eventId: m.eventId,
           senderId: m.senderId,

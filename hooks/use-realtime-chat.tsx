@@ -1,12 +1,23 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import axios from 'axios'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { createClient } from '@/lib/supabase/client'
 
 interface UseRealtimeChatProps {
+  /** An event ID or its `event-chat-<id>` Supabase channel name. */
   roomName: string
-  username: string
+}
+
+type EventMessage = {
+  id: string
+  eventId: string
+  senderId: string
+  senderName: string
+  role: 'ORGANIZER' | 'ATTENDEE' | 'SYSTEM'
+  content: string
+  createdAt: string
 }
 
 export interface ChatMessage {
@@ -16,61 +27,98 @@ export interface ChatMessage {
     name: string
   }
   createdAt: string
+  senderId?: string
+  role?: EventMessage['role']
 }
 
+const EVENT_CHAT_PREFIX = 'event-chat-'
 const EVENT_MESSAGE_TYPE = 'message'
 
-export function useRealtimeChat({ roomName, username }: UseRealtimeChatProps) {
-  const supabase = createClient()
+function toChatMessage(message: EventMessage): ChatMessage {
+  return {
+    id: message.id,
+    content: message.content,
+    user: { name: message.senderName },
+    createdAt: message.createdAt,
+    senderId: message.senderId,
+    role: message.role,
+  }
+}
+
+function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]) {
+  const uniqueMessages = new Map(current.map((message) => [message.id, message]))
+  for (const message of incoming) {
+    if (message.id) uniqueMessages.set(message.id, message)
+  }
+  return [...uniqueMessages.values()].sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt)
+  )
+}
+
+export function useRealtimeChat({ roomName }: UseRealtimeChatProps) {
+  const supabase = useMemo(() => createClient(), [])
+  const eventId = roomName.startsWith(EVENT_CHAT_PREFIX)
+    ? roomName.slice(EVENT_CHAT_PREFIX.length)
+    : roomName
+  const channelName = roomName.startsWith(EVENT_CHAT_PREFIX)
+    ? roomName
+    : `${EVENT_CHAT_PREFIX}${roomName}`
+
   const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [channel, setChannel] = useState<ReturnType<typeof supabase.channel> | null>(null)
   const [isConnected, setIsConnected] = useState(false)
 
   useEffect(() => {
-    const newChannel = supabase.channel(roomName)
-
-    newChannel
+    let active = true
+    const channel = supabase
+      .channel(channelName)
       .on('broadcast', { event: EVENT_MESSAGE_TYPE }, (payload) => {
-        setMessages((current) => [...current, payload.payload as ChatMessage])
+        const message = payload.payload as EventMessage | undefined
+        if (!message?.id || message.eventId !== eventId) return
+        setMessages((current) => mergeMessages(current, [toChatMessage(message)]))
       })
-      .subscribe(async (status) => {
+      .subscribe((status) => {
+        if (!active) return
+        setIsConnected(status === 'SUBSCRIBED')
+
         if (status === 'SUBSCRIBED') {
-          setIsConnected(true)
-        } else {
-          setIsConnected(false)
+          // Restore messages that may have arrived while this client was offline.
+          void axios
+            .get<{ messages: EventMessage[] }>('/api/chat/message', {
+              params: { eventId },
+            })
+            .then(({ data }) => {
+              if (active) {
+                setMessages((current) =>
+                  mergeMessages(current, data.messages.map(toChatMessage))
+                )
+              }
+            })
+            .catch(() => {
+              // Keep the messages already on screen if history cannot refresh.
+            })
         }
       })
 
-    setChannel(newChannel)
-
     return () => {
-      supabase.removeChannel(newChannel)
+      active = false
+      void supabase.removeChannel(channel)
     }
-  }, [roomName, username, supabase])
+  }, [channelName, eventId, supabase])
 
   const sendMessage = useCallback(
     async (content: string) => {
-      if (!channel || !isConnected) return
+      const trimmedContent = content.trim()
+      if (!trimmedContent) return
 
-      const message: ChatMessage = {
-        id: crypto.randomUUID(),
-        content,
-        user: {
-          name: username,
-        },
-        createdAt: new Date().toISOString(),
-      }
-
-      // Update local state immediately for the sender
-      setMessages((current) => [...current, message])
-
-      await channel.send({
-        type: 'broadcast',
-        event: EVENT_MESSAGE_TYPE,
-        payload: message,
-      })
+      const { data } = await axios.post<{ message: EventMessage }>(
+        '/api/chat/message',
+        { eventId, content: trimmedContent }
+      )
+      setMessages((current) =>
+        mergeMessages(current, [toChatMessage(data.message)])
+      )
     },
-    [channel, isConnected, username]
+    [eventId]
   )
 
   return { messages, sendMessage, isConnected }

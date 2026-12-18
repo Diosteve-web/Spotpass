@@ -80,7 +80,7 @@ async function EventDetailContent({
         },
         messages: {
           where: { createdAt: { gte: since24h } },
-          orderBy: { createdAt: "asc" },
+          orderBy: { createdAt: "desc" },
           take: 40,
         },
       },
@@ -138,7 +138,7 @@ async function EventDetailContent({
         quantity: t.quantity,
         sold: t.sold,
       }))}
-      initialMessages={event.messages.map((m) => ({
+      initialMessages={event.messages.slice().reverse().map((m) => ({
         id: m.id,
         eventId: m.eventId,
         senderId: m.senderId,

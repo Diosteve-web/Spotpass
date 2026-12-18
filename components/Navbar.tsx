@@ -3,9 +3,17 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTheme } from "@/components/ThemeProvider";
 import {
+  LogOut,
   Menu,
   Moon,
   Plus,
@@ -78,7 +86,11 @@ function NavbarContent() {
 
   const [user, setUser] = useState<User | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
   const [showBanner, setShowBanner] = useState(true);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setUser(data.user));
@@ -91,6 +103,26 @@ function NavbarContent() {
 
     return () => subscription.unsubscribe();
   }, [supabase]);
+
+  useEffect(() => {
+    if (!profileOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!profileMenuRef.current?.contains(event.target as Node)) {
+        setProfileOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setProfileOpen(false);
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [profileOpen]);
 
   const name: string =
     user?.user_metadata?.full_name ||
@@ -114,6 +146,25 @@ function NavbarContent() {
   const handleProtectedRoute = (path: string) => {
     setMenuOpen(false);
     router.push(user ? path : "/login");
+  };
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    setSignOutError("");
+
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+
+      setUser(null);
+      setProfileOpen(false);
+      setMenuOpen(false);
+      router.replace("/");
+      router.refresh();
+    } catch {
+      setSignOutError("Could not sign out. Please try again.");
+      setSigningOut(false);
+    }
   };
 
   const toggleTheme = () => {
@@ -198,13 +249,59 @@ function NavbarContent() {
             </button>
 
             {user ? (
-              <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1 pr-3 text-xs font-semibold text-[#06301C] dark:border-white/10 dark:bg-white/5 dark:text-white">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0FA958] text-[10px] font-bold text-white">
-                  {initials}
-                </span>
-                <span className="hidden sm:inline">
-                  Hi {name.split(" ")[0]}
-                </span>
+              <div className="relative" ref={profileMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileOpen((open) => !open);
+                    setSignOutError("");
+                  }}
+                  aria-label="Open profile menu"
+                  aria-haspopup="menu"
+                  aria-expanded={profileOpen}
+                  className="flex items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1 pr-3 text-xs font-semibold text-[#06301C] dark:border-white/10 dark:bg-white/5 dark:text-white"
+                >
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0FA958] text-[10px] font-bold text-white">
+                    {initials}
+                  </span>
+                  <span className="hidden sm:inline">
+                    Hi {name.split(" ")[0]}
+                  </span>
+                </button>
+
+                {profileOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Profile"
+                    className="absolute right-0 z-50 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl dark:border-white/10 dark:bg-[#10251a]"
+                  >
+                    <div className="border-b border-slate-100 px-3 py-2 dark:border-white/10">
+                      <p className="truncate text-sm font-bold text-[#06301C] dark:text-white">
+                        {name}
+                      </p>
+                      {user.email && (
+                        <p className="truncate text-xs text-slate-500 dark:text-white/60">
+                          {user.email}
+                        </p>
+                      )}
+                    </div>
+                    {signOutError && (
+                      <p role="alert" className="px-3 py-2 text-xs text-red-600">
+                        {signOutError}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => void handleSignOut()}
+                      disabled={signingOut}
+                      className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-60 dark:text-red-300 dark:hover:bg-red-400/10"
+                    >
+                      <LogOut size={15} />
+                      {signingOut ? "Signing out..." : "Sign out"}
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <button

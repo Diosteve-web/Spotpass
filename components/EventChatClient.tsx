@@ -4,7 +4,7 @@ import axios from "axios";
 import Image from "next/image";
 import Link from "next/link";
 import { CalendarDays, Navigation, Send } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { getDisplayErrorMessage } from "@/lib/error-message";
 import type { ChatMessageItem } from "@/components/EventDetailClient";
@@ -29,6 +29,19 @@ type EventChatClientProps = {
 
 const QUICK_PILLS = ["At Gate 2", "On my way", "Inside already"];
 
+function mergeChatMessages(
+  current: ChatMessageItem[],
+  incoming: ChatMessageItem[],
+) {
+  const uniqueMessages = new Map(current.map((message) => [message.id, message]));
+  for (const message of incoming) {
+    if (message.id) uniqueMessages.set(message.id, message);
+  }
+  return [...uniqueMessages.values()].sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt),
+  );
+}
+
 function formatTimeShort(iso: string) {
   return new Intl.DateTimeFormat("en-NG", {
     hour: "2-digit",
@@ -48,23 +61,58 @@ export default function EventChatClient({
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [connectionStatus, setConnectionStatus] = useState<
+    "connecting" | "live" | "reconnecting"
+  >("connecting");
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const stickToBottomRef = useRef(true);
 
   useEffect(() => {
+    let active = true;
     const channel = supabase
       .channel(`event-chat-${currentEvent.id}`)
       .on("broadcast", { event: "message" }, (payload) => {
         const incoming = payload.payload as ChatMessageItem | undefined;
-        if (!incoming?.id) return;
-        setMessages((prev) =>
-          prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming],
-        );
+        if (!incoming?.id || incoming.eventId !== currentEvent.id) return;
+        setMessages((prev) => mergeChatMessages(prev, [incoming]));
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (!active) return;
+        if (status === "SUBSCRIBED") {
+          setConnectionStatus("live");
+          // Re-fetch after reconnect so messages sent while offline are restored.
+          void axios
+            .get<{ messages: ChatMessageItem[] }>("/api/chat/message", {
+              params: { eventId: currentEvent.id },
+            })
+            .then(({ data }) => {
+              if (active) {
+                setMessages((prev) => mergeChatMessages(prev, data.messages));
+              }
+            })
+            .catch(() => {
+              // Keep the messages already on screen if history cannot refresh.
+            });
+        } else if (
+          status === "CHANNEL_ERROR" ||
+          status === "TIMED_OUT" ||
+          status === "CLOSED"
+        ) {
+          setConnectionStatus("reconnecting");
+        }
+      });
 
     return () => {
+      active = false;
       void supabase.removeChannel(channel);
     };
   }, [supabase, currentEvent.id]);
+
+  useEffect(() => {
+    const container = messagesRef.current;
+    if (!container || !stickToBottomRef.current) return;
+    container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+  }, [messages]);
 
   async function sendText(text: string) {
     const trimmed = text.trim();
@@ -76,11 +124,7 @@ export default function EventChatClient({
         "/api/chat/message",
         { eventId: currentEvent.id, content: trimmed },
       );
-      setMessages((prev) =>
-        prev.some((m) => m.id === data.message.id)
-          ? prev
-          : [...prev, data.message],
-      );
+      setMessages((prev) => mergeChatMessages(prev, [data.message]));
       setInput("");
     } catch (err) {
       setError(getDisplayErrorMessage(err, "Could not send message."));
@@ -187,12 +231,40 @@ export default function EventChatClient({
                 {currentEvent.location || "Venue TBA"} · Live attendee &amp; host group
               </p>
             </div>
-            <span className="rounded-full bg-[#E8F5E9] px-3 py-1 text-[11px] font-bold text-[#06301C]">
-              Live WebSocket
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold ${
+                connectionStatus === "live"
+                  ? "bg-[#E8F5E9] text-[#06301C]"
+                  : "bg-amber-50 text-amber-800 dark:bg-amber-400/10 dark:text-amber-200"
+              }`}
+              role="status"
+              aria-live="polite"
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  connectionStatus === "live" ? "bg-[#0FA958]" : "bg-amber-500"
+                }`}
+              />
+              {connectionStatus === "live"
+                ? "Live"
+                : connectionStatus === "connecting"
+                  ? "Connecting..."
+                  : "Reconnecting..."}
             </span>
           </div>
 
-          <div className="my-4 flex-1 space-y-3 overflow-y-auto max-h-[380px] pr-1">
+          <div
+            ref={messagesRef}
+            onScroll={(event) => {
+              const container = event.currentTarget;
+              stickToBottomRef.current =
+                container.scrollHeight - container.scrollTop - container.clientHeight < 80;
+            }}
+            role="log"
+            aria-label="Event chat messages"
+            aria-live="polite"
+            className="my-4 max-h-[380px] flex-1 space-y-3 overflow-y-auto pr-1"
+          >
             {messages.length === 0 ? (
               <div className="rounded-2xl bg-[#F7FAF8] p-6 text-center text-xs text-slate-500 dark:bg-white/5 dark:text-white/60">
                 No messages in the last 24 hours. Start the conversation below!
@@ -230,7 +302,7 @@ export default function EventChatClient({
                         {formatTimeShort(msg.createdAt)}
                       </span>
                     </div>
-                    <p className="mt-1.5 text-xs leading-5 text-slate-600 dark:text-white/75">
+                    <p className="mt-1.5 whitespace-pre-wrap break-words text-xs leading-5 text-slate-600 dark:text-white/75">
                       {msg.content}
                     </p>
                   </div>
@@ -265,12 +337,13 @@ export default function EventChatClient({
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              maxLength={1000}
               placeholder={`Message everyone at ${currentEvent.title}...`}
               className="h-11 min-w-0 flex-1 rounded-full border border-[#DCE8E0] bg-[#F7FAF8] px-4 text-xs text-[#06301C] outline-none focus:border-[#0FA958] dark:border-white/10 dark:bg-white/5 dark:text-white"
             />
             <button
               type="submit"
-              disabled={sending}
+              disabled={sending || !input.trim()}
               aria-label="Send chat message"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#06301C] text-white transition hover:bg-[#0A4429] disabled:opacity-60"
             >

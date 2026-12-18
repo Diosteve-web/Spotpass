@@ -15,7 +15,7 @@ export async function GET(request: Request) {
       eventId,
       createdAt: { gte: since24h },
     },
-    orderBy: { createdAt: "asc" },
+    orderBy: { createdAt: "desc" },
     take: 100,
     select: {
       id: true,
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
   });
 
   return NextResponse.json({
-    messages: messages.map((m) => ({
+    messages: messages.reverse().map((m) => ({
       ...m,
       createdAt: m.createdAt.toISOString(),
     })),

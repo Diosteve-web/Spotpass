@@ -143,18 +143,45 @@ export default function EventDetailClient({
   }, []);
 
   useEffect(() => {
+    let active = true;
     const channel = supabase
       .channel(`event-chat-${event.id}`)
       .on("broadcast", { event: "message" }, (payload) => {
         const incoming = payload.payload as ChatMessageItem | undefined;
-        if (!incoming?.id) return;
-        setMessages((prev) =>
-          prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming],
-        );
+        if (!incoming?.id || incoming.eventId !== event.id) return;
+        setMessages((prev) => {
+          const uniqueMessages = new Map(prev.map((message) => [message.id, message]));
+          uniqueMessages.set(incoming.id, incoming);
+          return [...uniqueMessages.values()].sort((a, b) =>
+            a.createdAt.localeCompare(b.createdAt),
+          );
+        });
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (!active || status !== "SUBSCRIBED") return;
+        void axios
+          .get<{ messages: ChatMessageItem[] }>("/api/chat/message", {
+            params: { eventId: event.id },
+          })
+          .then(({ data }) => {
+            if (!active) return;
+            setMessages((prev) => {
+              const uniqueMessages = new Map(prev.map((message) => [message.id, message]));
+              for (const message of data.messages) {
+                uniqueMessages.set(message.id, message);
+              }
+              return [...uniqueMessages.values()].sort((a, b) =>
+                a.createdAt.localeCompare(b.createdAt),
+              );
+            });
+          })
+          .catch(() => {
+            // Keep the messages already on screen if history cannot refresh.
+          });
+      });
 
     return () => {
+      active = false;
       void supabase.removeChannel(channel);
     };
   }, [supabase, event.id]);
@@ -188,11 +215,13 @@ export default function EventDetailClient({
         "/api/chat/message",
         { eventId: event.id, content },
       );
-      setMessages((prev) =>
-        prev.some((m) => m.id === data.message.id)
-          ? prev
-          : [...prev, data.message],
-      );
+      setMessages((prev) => {
+        const uniqueMessages = new Map(prev.map((message) => [message.id, message]));
+        uniqueMessages.set(data.message.id, data.message);
+        return [...uniqueMessages.values()].sort((a, b) =>
+          a.createdAt.localeCompare(b.createdAt),
+        );
+      });
       setChatInput("");
     } catch (err) {
       setChatError(getDisplayErrorMessage(err, "Could not send message."));
@@ -552,12 +581,13 @@ export default function EventDetailClient({
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
+                maxLength={1000}
                 placeholder="Say hello to attendees..."
                 className="h-10 min-w-0 flex-1 rounded-full border border-[#DCE8E0] bg-[#F7FAF8] px-4 text-xs text-[#06301C] outline-none focus:border-[#0FA958] dark:border-white/10 dark:bg-white/5 dark:text-white"
               />
               <button
                 type="submit"
-                disabled={sendingChat}
+                disabled={sendingChat || !chatInput.trim()}
                 aria-label="Send message"
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#06301C] text-white transition hover:bg-[#0A4429] disabled:opacity-60"
               >

@@ -98,6 +98,83 @@ function ExploreLoading() {
   );
 }
 
+function getDatabaseErrorCode(error: unknown): string | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && typeof current === "object" && current !== null; depth++) {
+    const record = current as { code?: unknown; cause?: unknown };
+    if (typeof record.code === "string") return record.code;
+    current = record.cause;
+  }
+}
+
+function isTransientDatabaseConnectionError(error: unknown) {
+  const code = getDatabaseErrorCode(error);
+  if (
+    code &&
+    [
+      "P1001",
+      "P1002",
+      "ECONNRESET",
+      "ECONNREFUSED",
+      "ETIMEDOUT",
+      "EHOSTUNREACH",
+      "ENETUNREACH",
+      "ENOTFOUND",
+    ].includes(code)
+  ) {
+    return true;
+  }
+
+  return (
+    error instanceof Error &&
+    /can't reach database server|connection terminated|connection timeout|could not connect to server/i.test(
+      error.message,
+    )
+  );
+}
+
+async function findUpcomingEventsWithRetry() {
+  const cutoff = new Date(Date.now() - 2 * 3_600_000);
+  const query = () =>
+    prisma.event.findMany({
+      where: {
+        isPublic: true,
+        OR: [{ endsAt: { gte: new Date() } }, { startsAt: { gte: cutoff } }],
+      },
+      orderBy: { startsAt: "asc" },
+      include: {
+        organizer: { select: { name: true } },
+        ticketTiers: { select: { price: true } },
+        orders: {
+          where: { status: "PAID" },
+          select: {
+            _count: {
+              select: {
+                tickets: { where: { status: { in: ["VALID", "USED"] } } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await query();
+    } catch (error) {
+      if (attempt >= 2 || !isTransientDatabaseConnectionError(error)) {
+        throw error;
+      }
+
+      const delayMs = 500 * 2 ** attempt;
+      console.warn(
+        `Explore database connection failed; retrying in ${delayMs}ms (attempt ${attempt + 2}/3).`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+}
+
 export default function ExplorePage({ searchParams }: ExplorePageProps) {
   return (
     <div className="min-h-screen bg-[#F7FAF8] bg-[radial-gradient(ellipse_at_top,#DDF3E4_0%,#F4FAF6_35%,#F7FAF8_100%)] text-[#06301C] dark:bg-[#07140d] dark:bg-[radial-gradient(ellipse_at_top,#103522_0%,#0B1B12_35%,#07140D_100%)] dark:text-[#ECF8F0]">
@@ -129,28 +206,7 @@ async function ExploreEvents({ searchParams }: ExplorePageProps) {
   let loadError = false;
 
   try {
-    const cutoff = new Date(Date.now() - 2 * 3_600_000);
-    const rows = await prisma.event.findMany({
-      where: {
-        isPublic: true,
-        OR: [{ endsAt: { gte: new Date() } }, { startsAt: { gte: cutoff } }],
-      },
-      orderBy: { startsAt: "asc" },
-      include: {
-        organizer: { select: { name: true } },
-        ticketTiers: { select: { price: true } },
-        orders: {
-          where: { status: "PAID" },
-          select: {
-            _count: {
-              select: {
-                tickets: { where: { status: { in: ["VALID", "USED"] } } },
-              },
-            },
-          },
-        },
-      },
-    });
+    const rows = await findUpcomingEventsWithRetry();
 
     events = rows.map((event) => ({
       id: event.id,
