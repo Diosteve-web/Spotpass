@@ -81,6 +81,25 @@ export function getGeoapifyConfigurationMessage(error: unknown) {
   return null;
 }
 
+export function getGeoapifyRequestErrorMessage(error: unknown) {
+  if (!axios.isAxiosError(error)) {
+    return "Geoapify could not complete the location search. Try again.";
+  }
+
+  const status = error.response?.status;
+  if (status === 401 || status === 403) {
+    return "Geoapify rejected the key or its restrictions. Check that the Vercel key is active and leave Allowed HTTP Origins blank for this server-side app.";
+  }
+  if (status === 429) {
+    return "Geoapify's request limit was reached. Check the key's project quota.";
+  }
+  if (status) {
+    return `Geoapify returned HTTP ${status}. Check the API key and its project permissions.`;
+  }
+
+  return "Spotpass could not reach Geoapify. Check the Vercel function logs and try again.";
+}
+
 function isWithinBounds(longitude: number, latitude: number, bounds: Bounds) {
   return (
     longitude >= bounds.minLongitude &&

@@ -3,6 +3,7 @@ import { AiUnavailableError } from "@/lib/aiRouter";
 import {
   chooseBestGeoapifyPlace,
   getGeoapifyConfigurationMessage,
+  getGeoapifyRequestErrorMessage,
   searchGeoapifyPlaces,
 } from "@/lib/geoapify";
 import { getAuthenticatedSupabaseUser } from "@/lib/server/supabase-auth";
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          configurationMessage ?? "Location search is temporarily unavailable.",
+          configurationMessage ?? getGeoapifyRequestErrorMessage(error),
       },
       { status: configurationMessage ? 503 : 502 },
     );
