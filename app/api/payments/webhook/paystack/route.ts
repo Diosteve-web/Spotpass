@@ -34,7 +34,15 @@ export async function POST(request: Request) {
     typeof payload.data?.reference === "string" &&
     payload.data.reference.length > 0
   ) {
-    await fulfillPaidOrder(payload.data.reference);
+    try {
+      await fulfillPaidOrder(payload.data.reference);
+    } catch (error) {
+      console.error("Paystack webhook fulfillment failed.", error);
+      return NextResponse.json(
+        { error: "Could not fulfill this payment yet." },
+        { status: 500 },
+      );
+    }
   }
 
   return NextResponse.json({ received: true });

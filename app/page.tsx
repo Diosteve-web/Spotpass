@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import {
   ArrowRight,
   Check,
-  Clock,
   GraduationCap,
   MapPin,
   Mic2,
@@ -13,65 +12,23 @@ import {
   QrCode,
   Route,
 } from "lucide-react";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import EventCard, { type EventCardData } from "@/components/EventCard";
 import Navbar from "@/components/Navbar";
+import { getRecentCutoff } from "@/lib/get-recent-cutoff";
+import { prisma } from "@/lib/prisma";
 
-/* -------------------------------------------------------------------------
-   Sample events. Names, dates and venues were read from each poster, so
-   check them. Later, replace this list with real events from your database.
-   Posters live in /public and are served from the site root.
-   ------------------------------------------------------------------------- */
-type SpotEvent = {
-  id: string;
-  title: string;
-  artist?: string;
-  poster: string;
-  date?: string;
-  time?: string;
-  venue?: string;
-  ended?: boolean;
-};
-
-const EVENTS: SpotEvent[] = [
-  {
-    id: "antag-fest-lagos",
-    title: "Antag Fest Lagos",
-    artist: "Zaylevelten",
-    poster: "/antag-fest.jpg",
-    date: "14 Dec 2026",
-    time: "10PM – 3AM",
-    venue: "La Madison, Lekki",
-  },
-  {
-    id: "badagry-to-the-world",
-    title: "Badagry to the World Concert 3.0",
-    poster: "/badagry-to-the-world.jpg",
-    date: "Sun, 20 Dec",
-    time: "4PM till dawn",
-    venue: "Badagry Grammar School, Stadium Arena",
-  },
-  {
-    id: "quad-rave-2",
-    title: "Quad Rave 2.0",
-    artist: "Wavestar",
-    poster: "/quad-rave.jpg",
-  },
-  {
-    id: "wavestar-ibadan",
-    title: "Wave$tar Live",
-    poster: "/wavestar-ibadan.jpg",
-    date: "6 Dec 2025",
-    time: "Main show 7PM – 12AM",
-    venue: "Alice Place, Agodi, Ibadan",
-    ended: true,
-  },
+const HERO_POSTERS = [
+  "/antag-fest.jpg",
+  "/badagry-to-the-world.jpg",
+  "/quad-rave.jpg",
 ];
 
 const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12A44A]";
 
 export default function Home() {
-  const featured = EVENTS[0];
-
   return (
     <div className="min-h-screen bg-[#F7FAF8] text-[#06301C] transition-colors dark:bg-[#07140d] dark:text-[#ECF8F0]">
       <Navbar />
@@ -99,7 +56,7 @@ export default function Home() {
               href="/login?next=/explore"
               className={`flex h-12 items-center gap-2 rounded-full bg-[#06301C] px-8 text-sm font-bold text-white transition-colors hover:bg-[#0A4328] ${focusRing}`}
             >
-              Get started
+              Explore events
               <ArrowRight size={16} />
             </Link>
           </div>
@@ -133,8 +90,8 @@ export default function Home() {
 
               <div className="relative mt-3 aspect-[4/5] overflow-hidden rounded-2xl bg-[#06301C]">
                 <Image
-                  src={featured.poster}
-                  alt={`${featured.title} poster`}
+                  src={HERO_POSTERS[0]}
+                  alt="Live event poster"
                   fill
                   priority
                   sizes="300px"
@@ -142,15 +99,10 @@ export default function Home() {
                 />
                 <div className="absolute inset-0 bg-[linear-gradient(to_top,rgba(6,48,28,0.92),rgba(6,48,28,0.1)_55%,transparent)]" />
                 <div className="absolute inset-x-0 bottom-0 p-4 text-white">
-                  <span className="inline-block rounded-full bg-[#F9B22E] px-2.5 py-0.5 text-[10px] font-bold text-[#06301C]">
-                    {featured.date}
-                  </span>
                   <h3 className="mt-2 text-lg font-extrabold leading-tight">
-                    {featured.title}
+                    Find your next event
                   </h3>
-                  <p className="mt-0.5 text-[11px] text-white/75">
-                    {featured.venue}
-                  </p>
+                  <p className="mt-0.5 text-[11px] text-white/75">Discover what&apos;s happening near you</p>
                 </div>
               </div>
 
@@ -168,13 +120,13 @@ export default function Home() {
 
             {/* Posters (hidden on small screens) */}
             <FloatingPoster
-              src={EVENTS[2].poster}
-              alt={`${EVENTS[2].title} poster`}
+              src={HERO_POSTERS[2]}
+              alt="Concert poster"
               className="left-[1%] top-6 w-[220px] -rotate-[7deg]"
             />
             <FloatingPoster
-              src={EVENTS[1].poster}
-              alt={`${EVENTS[1].title} poster`}
+              src={HERO_POSTERS[1]}
+              alt="Live event poster"
               className="right-[1%] top-4 w-[210px] rotate-[7deg]"
             />
 
@@ -225,10 +177,10 @@ export default function Home() {
             </Link>
           </div>
 
-          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {EVENTS.map((event) => (
-              <EventCard key={event.id} event={event} />
-            ))}
+          <div className="mt-8">
+            <Suspense fallback={<HomeEventsLoading />}>
+              <HomeEvents />
+            </Suspense>
           </div>
         </section>
 
@@ -353,10 +305,10 @@ export default function Home() {
             </p>
             <div className="relative mt-8 flex flex-wrap justify-center gap-3">
               <Link
-                href="/login?next=/explore"
+                href="/login?next=/organizer/create"
                 className={`flex h-12 items-center gap-2 rounded-full bg-[#F9B22E] px-7 text-sm font-bold text-[#06301C] transition-colors hover:bg-[#FFC24D] ${focusRing}`}
               >
-                Get started
+                Host an event
                 <ArrowRight size={16} />
               </Link>
               <Link
@@ -373,6 +325,103 @@ export default function Home() {
       <footer className="border-t border-slate-200 px-4 py-8 text-center text-xs text-slate-500 dark:border-white/10 dark:text-white/45">
         © 2026 Spotpass. Lagos, Ile-Ife, Abuja and Osogbo.
       </footer>
+    </div>
+  );
+}
+
+function HomeEventsLoading() {
+  return (
+    <div
+      role="status"
+      className="rounded-3xl border border-gray-100 bg-white px-6 py-12 text-center text-sm text-slate-500 shadow-sm dark:border-white/10 dark:bg-[#10251a] dark:text-white/60"
+    >
+      Loading upcoming events...
+    </div>
+  );
+}
+
+async function HomeEvents() {
+  await connection();
+
+  const now = getRecentCutoff(0);
+  let events: EventCardData[];
+
+  try {
+    const rows = await prisma.event.findMany({
+      where: {
+        isPublic: true,
+        status: "PUBLISHED",
+        OR: [{ startsAt: { gte: now } }, { endsAt: { gte: now } }],
+      },
+      orderBy: { startsAt: "asc" },
+      take: 4,
+      include: {
+        organizer: { select: { name: true } },
+        ticketTiers: { select: { price: true } },
+        orders: {
+          where: { status: "PAID" },
+          select: {
+            _count: {
+              select: {
+                tickets: { where: { status: { in: ["VALID", "USED"] } } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    events = rows.map((event) => ({
+      id: event.id,
+      title: event.title,
+      description: event.description,
+      location: event.location ?? "",
+      locationType: event.locationType,
+      coverImageUrl: event.coverImageUrl,
+      startsAt: event.startsAt.toISOString(),
+      ticketPrices: event.ticketTiers.map((tier) => Number(tier.price)),
+      attendeeCount: event.orders.reduce(
+        (total, order) => total + order._count.tickets,
+        0,
+      ),
+      organizerFirstName: event.organizer?.name?.trim().split(/\s+/)[0] || null,
+      category: event.category,
+    }));
+  } catch (error) {
+    console.error("Home events could not be loaded.", error);
+    return (
+      <div
+        role="alert"
+        className="rounded-3xl border border-red-100 bg-white px-6 py-12 text-center shadow-sm dark:border-red-400/20 dark:bg-[#10251a]"
+      >
+        <p className="text-base font-bold text-[#06301C] dark:text-white">
+          Events couldn&apos;t be loaded right now.
+        </p>
+        <p className="mt-2 text-sm text-slate-500 dark:text-white/60">
+          Please refresh the page or explore events again shortly.
+        </p>
+      </div>
+    );
+  }
+
+  if (events.length === 0) {
+    return (
+      <div className="rounded-3xl border border-gray-100 bg-white px-6 py-12 text-center shadow-sm dark:border-white/10 dark:bg-[#10251a]">
+        <p className="text-base font-bold text-[#06301C] dark:text-white">
+          No upcoming events yet.
+        </p>
+        <p className="mx-auto mt-2 max-w-md text-sm text-slate-500 dark:text-white/60">
+          Public events will appear here as soon as organizers publish them.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      {events.map((event) => (
+        <EventCard key={event.id} event={event} />
+      ))}
     </div>
   );
 }
@@ -420,86 +469,5 @@ function FloatingCategory({
         <p className="mt-0.5 text-[10px] opacity-65">{detail}</p>
       </div>
     </div>
-  );
-}
-
-function EventCard({ event }: { event: SpotEvent }) {
-  const badge = event.ended ? "Ended" : (event.date ?? "Coming soon");
-
-  return (
-    <article className="overflow-hidden rounded-[22px] border border-slate-100 bg-white shadow-[0_8px_30px_rgba(6,48,28,0.06)] dark:border-white/10 dark:bg-[#0D2115]">
-      <div className="group relative aspect-[4/5] overflow-hidden bg-slate-100">
-        <Image
-          src={event.poster}
-          alt={`${event.title} poster`}
-          fill
-          sizes="(min-width: 1024px) 280px, (min-width: 640px) 45vw, 92vw"
-          className={`object-cover transition-transform duration-500 motion-reduce:transition-none group-hover:scale-105 ${
-            event.ended ? "grayscale" : ""
-          }`}
-        />
-        <span
-          className={`absolute left-3 top-3 rounded-full px-3 py-1 text-[11px] font-bold shadow-sm ${
-            event.ended
-              ? "bg-slate-800 text-white"
-              : "bg-white text-[#06301C]"
-          }`}
-        >
-          {badge}
-        </span>
-      </div>
-
-      <div className="bg-white p-4 text-left dark:bg-[#0D2115]">
-        <h3 className="text-base font-extrabold leading-snug text-[#06301C] dark:text-white">{event.title}</h3>
-        {event.artist && (
-          <p className="mt-0.5 text-xs font-semibold text-[#12A44A] dark:text-[#78D49A]">
-            {event.artist}
-          </p>
-        )}
-
-        <div className="mt-3 space-y-1.5 text-xs text-slate-500 dark:text-white/60">
-          {event.venue && (
-            <p className="flex items-start gap-1.5">
-              <MapPin size={13} className="mt-0.5 shrink-0 text-[#0FA958]" />
-              {event.venue}
-            </p>
-          )}
-          {event.time && (
-            <p className="flex items-center gap-1.5">
-              <Clock size={13} className="shrink-0 text-[#0FA958]" />
-              {event.time}
-            </p>
-          )}
-          {!event.venue && !event.time && (
-            <p>Venue and time will be announced.</p>
-          )}
-        </div>
-
-        <div className="mt-4 flex items-center gap-2">
-          {event.ended ? (
-            <span className="flex h-10 flex-1 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-400 dark:bg-white/10 dark:text-white/40">
-              Event ended
-            </span>
-          ) : (
-            <>
-              {/* TODO: link to the real event page, e.g. /events/<id> */}
-              <Link
-                href="/explore"
-                className={`flex h-10 flex-1 items-center justify-center rounded-full bg-[#06301C] text-xs font-bold text-white transition-colors hover:bg-[#0A4328] ${focusRing}`}
-              >
-                Get tickets
-              </Link>
-              <Link
-                href="/directions"
-                aria-label={`Directions to ${event.title}`}
-                className={`flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-[#06301C] transition-colors hover:border-[#06301C] dark:border-white/15 dark:text-white dark:hover:border-white/40 ${focusRing}`}
-              >
-                <Route size={16} />
-              </Link>
-            </>
-          )}
-        </div>
-      </div>
-    </article>
   );
 }
