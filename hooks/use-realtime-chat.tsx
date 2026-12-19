@@ -66,6 +66,9 @@ export function useRealtimeChat({ roomName }: UseRealtimeChatProps) {
 
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [isConnected, setIsConnected] = useState(false)
+  const [connectionStatus, setConnectionStatus] = useState<
+    'connecting' | 'live' | 'reconnecting'
+  >('connecting')
 
   useEffect(() => {
     let active = true
@@ -81,6 +84,7 @@ export function useRealtimeChat({ roomName }: UseRealtimeChatProps) {
         setIsConnected(status === 'SUBSCRIBED')
 
         if (status === 'SUBSCRIBED') {
+          setConnectionStatus('live')
           // Restore messages that may have arrived while this client was offline.
           void axios
             .get<{ messages: EventMessage[] }>('/api/chat/message', {
@@ -96,6 +100,12 @@ export function useRealtimeChat({ roomName }: UseRealtimeChatProps) {
             .catch(() => {
               // Keep the messages already on screen if history cannot refresh.
             })
+        } else if (
+          status === 'CHANNEL_ERROR' ||
+          status === 'TIMED_OUT' ||
+          status === 'CLOSED'
+        ) {
+          setConnectionStatus('reconnecting')
         }
       })
 
@@ -121,5 +131,5 @@ export function useRealtimeChat({ roomName }: UseRealtimeChatProps) {
     [eventId]
   )
 
-  return { messages, sendMessage, isConnected }
+  return { messages, sendMessage, isConnected, connectionStatus }
 }

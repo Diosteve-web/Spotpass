@@ -4,6 +4,7 @@ import { Send } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { ChatMessageItem } from '@/components/chat-message'
+import { getDisplayErrorMessage } from '@/lib/error-message'
 import { useChatScroll } from '@/hooks/use-chat-scroll'
 import {
   useRealtimeChat,
@@ -21,13 +22,20 @@ interface RealtimeChatProps {
 
 /**
  * Realtime chat component
- * @param roomName - The name of the room to join. Each room is a unique chat.
+ * @param roomName - The event ID or `event-chat-<event ID>` channel to join.
  * @param username - The username of the user
  * @param onMessage - The callback function to handle the messages. Useful if you want to store the messages in a database.
  * @param messages - The messages to display in the chat. Useful if you want to display messages from a database.
  * @returns The chat component
  */
 export const RealtimeChat = ({
+  roomName,
+  ...props
+}: RealtimeChatProps) => (
+  <RealtimeChatContent key={roomName} roomName={roomName} {...props} />
+)
+
+const RealtimeChatContent = ({
   roomName,
   username,
   onMessage,
@@ -38,24 +46,25 @@ export const RealtimeChat = ({
   const {
     messages: realtimeMessages,
     sendMessage,
-    isConnected,
+    connectionStatus,
   } = useRealtimeChat({
     roomName,
-    username,
   })
   const [newMessage, setNewMessage] = useState('')
+  const [isSending, setIsSending] = useState(false)
+  const [sendError, setSendError] = useState('')
 
   // Merge realtime messages with initial messages
   const allMessages = useMemo(() => {
-    const mergedMessages = [...initialMessages, ...realtimeMessages]
-    // Remove duplicates based on message id
-    const uniqueMessages = mergedMessages.filter(
-      (message, index, self) => index === self.findIndex((m) => m.id === message.id)
+    const uniqueMessages = new Map(
+      initialMessages.map((message) => [message.id, message])
     )
-    // Sort by creation date
-    const sortedMessages = uniqueMessages.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-
-    return sortedMessages
+    for (const message of realtimeMessages) {
+      uniqueMessages.set(message.id, message)
+    }
+    return [...uniqueMessages.values()].sort((a, b) =>
+      a.createdAt.localeCompare(b.createdAt)
+    )
   }, [initialMessages, realtimeMessages])
 
   useEffect(() => {
@@ -70,14 +79,23 @@ export const RealtimeChat = ({
   }, [allMessages, scrollToBottom])
 
   const handleSendMessage = useCallback(
-    (e: React.FormEvent) => {
+    async (e: React.FormEvent<HTMLFormElement>) => {
       e.preventDefault()
-      if (!newMessage.trim() || !isConnected) return
+      const content = newMessage.trim()
+      if (!content || isSending) return
 
-      sendMessage(newMessage)
-      setNewMessage('')
+      setIsSending(true)
+      setSendError('')
+      try {
+        await sendMessage(content)
+        setNewMessage('')
+      } catch (error) {
+        setSendError(getDisplayErrorMessage(error, 'Could not send message.'))
+      } finally {
+        setIsSending(false)
+      }
     },
-    [newMessage, isConnected, sendMessage]
+    [newMessage, isSending, sendMessage]
   )
 
   return (
@@ -113,24 +131,38 @@ export const RealtimeChat = ({
       <form onSubmit={handleSendMessage} className="flex w-full gap-2 border-t border-border p-4">
         <Input
           className={`rounded-full bg-background text-sm transition-all duration-300 ${
-            isConnected && newMessage.trim() ? 'w-[calc(100%-36px)]' : 'w-full'
+            newMessage.trim() ? 'w-[calc(100%-36px)]' : 'w-full'
           }`}
           type="text"
           value={newMessage}
           onChange={(e) => setNewMessage(e.target.value)}
+          maxLength={1000}
           placeholder="Type a message..."
-          disabled={!isConnected}
+          disabled={isSending}
         />
-        {isConnected && newMessage.trim() && (
+        {newMessage.trim() && (
           <Button
             className="aspect-square rounded-full animate-in fade-in slide-in-from-right-4 duration-300"
             type="submit"
-            disabled={!isConnected}
+            disabled={isSending}
+            aria-label="Send message"
           >
             <Send className="size-4" />
           </Button>
         )}
       </form>
+      {sendError ? (
+        <p role="alert" className="px-4 pb-3 text-sm text-destructive">
+          {sendError}
+        </p>
+      ) : null}
+      <p className="px-4 pb-3 text-xs text-muted-foreground" role="status" aria-live="polite">
+        {connectionStatus === 'live'
+          ? 'Live chat connected'
+          : connectionStatus === 'connecting'
+            ? 'Connecting to live chat. Messages can still be sent.'
+            : 'Reconnecting to live chat. Messages can still be sent.'}
+      </p>
     </div>
   )
 }

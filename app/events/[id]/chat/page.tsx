@@ -112,6 +112,7 @@ async function EventChatContent({
       </div>
 
       <EventChatClient
+        key={event.id}
         currentEvent={{
           id: event.id,
           title: event.title,

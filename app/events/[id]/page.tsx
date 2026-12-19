@@ -114,6 +114,7 @@ async function EventDetailContent({
 
   return (
     <EventDetailClient
+      key={event.id}
       event={{
         id: event.id,
         title: event.title,
