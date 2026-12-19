@@ -32,6 +32,8 @@ type GeoapifyFeature = {
 };
 
 function getGeoapifyConfig() {
+
+
   const apiKey = process.env.GEOAPIFY_API_KEY;
   if (!apiKey) throw new Error("GEOAPIFY_API_KEY is not configured.");
 
