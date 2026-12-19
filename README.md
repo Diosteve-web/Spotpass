@@ -34,7 +34,7 @@ The event studio schema changes are in `prisma/migrations/20261213210000_add_eve
 
 The production build runs `prisma generate && next build`. Set `DATABASE_URL` to Neon's pooled connection string and `DIRECT_URL` to its direct (non-pooled) connection string. Apply reviewed schema migrations separately with `npx prisma migrate deploy`; do not run `prisma db push` against production as part of the build.
 
-Set `NEXT_PUBLIC_APP_URL` to the deployed site's origin (for example, `https://spotpass-xxxx.vercel.app`). Paystack checkout sends each transaction back to `/events/<event-id>/checkout?reference=<reference>`, where the app verifies the reference with Paystack. Configure the Paystack webhook as `https://<vercel-domain>/api/payments/webhook`; the nested `/api/payments/webhook/paystack` endpoint is also supported. Both endpoints require `PAYSTACK_SECRET_KEY`.
+Set `NEXT_PUBLIC_APP_URL` to the deployed site's origin (for example, `https://spotpass-xxxx.vercel.app`). Paystack checkout sends each transaction back to `/events/<event-id>/checkout?reference=<reference>`, where the app verifies the reference with Paystack. Configure the Paystack webhook as `https://<vercel-domain>/api/payments/webhook`; the nested `/api/payments/webhook/paystack` endpoint is also supported. Both endpoints require `PAYSTACK_SECRET_KEY`. This project enables Next.js Cache Components; in this Next.js version the `runtime` and `dynamic` route exports are incompatible with that setting. Route Handlers use the Node.js runtime by default, and `POST` requests are not cached.
 
 ## Learn More
 
