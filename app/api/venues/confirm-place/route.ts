@@ -4,11 +4,23 @@ import {
   chooseBestGeoapifyPlace,
   searchGeoapifyPlaces,
 } from "@/lib/geoapify";
-import { getAuthenticatedAppUser } from "@/lib/server/app-user";
+import { getAuthenticatedSupabaseUser } from "@/lib/server/supabase-auth";
 
 export async function POST(request: Request) {
-  const user = await getAuthenticatedAppUser();
-  if (!user) {
+  let isSignedIn: boolean;
+  try {
+    isSignedIn = Boolean(await getAuthenticatedSupabaseUser());
+  } catch (error) {
+    console.error("Place matching authentication check failed.", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    return NextResponse.json(
+      { error: "Could not verify your sign-in. Please try again." },
+      { status: 503 },
+    );
+  }
+
+  if (!isSignedIn) {
     return NextResponse.json({ error: "Sign in to match an event location." }, { status: 401 });
   }
 
