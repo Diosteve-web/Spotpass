@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import axios from "axios";
-import { searchGeoapifyPlaces } from "@/lib/geoapify";
+import {
+  getGeoapifyConfigurationMessage,
+  searchGeoapifyPlaces,
+} from "@/lib/geoapify";
 import { getAuthenticatedSupabaseUser } from "@/lib/server/supabase-auth";
 
 export async function GET(request: Request) {
@@ -38,13 +41,9 @@ export async function GET(request: Request) {
       status: axios.isAxiosError(error) ? error.response?.status : undefined,
       code: axios.isAxiosError(error) ? error.code : undefined,
     });
-    const configurationError =
-      error instanceof Error &&
-      (error.message.includes("GEOAPIFY_API_KEY") || error.message.includes("GEOAPIFY_BOUNDS"));
-    const message = configurationError
-      ? "Location search is not configured correctly."
-      : "Location search is temporarily unavailable.";
-    const status = configurationError ? 503 : 502;
+    const configurationMessage = getGeoapifyConfigurationMessage(error);
+    const message = configurationMessage ?? "Location search is temporarily unavailable.";
+    const status = configurationMessage ? 503 : 502;
     return NextResponse.json({ error: message }, { status });
   }
 }

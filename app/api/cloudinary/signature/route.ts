@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { canManageEvents, getAuthenticatedAppUser } from "@/lib/server/app-user";
+import { getAuthenticatedSupabaseUser } from "@/lib/server/supabase-auth";
 
 function getCloudinaryConfig() {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
@@ -28,18 +28,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
   }
 
+  let isSignedIn: boolean;
   try {
-    const user = await getAuthenticatedAppUser();
-    if (!user) {
-      return NextResponse.json({ error: "Sign in to upload an event poster." }, { status: 401 });
-    }
-    if (!canManageEvents(user.role)) {
-      return NextResponse.json(
-        { error: "Only event organizers can upload event posters." },
-        { status: 403 },
-      );
-    }
+    isSignedIn = Boolean(await getAuthenticatedSupabaseUser());
+  } catch (error) {
+    console.error("Cloudinary upload authentication check failed.", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    return NextResponse.json(
+      { error: "Could not verify your sign-in. Please try again." },
+      { status: 503 },
+    );
+  }
 
+  if (!isSignedIn) {
+    return NextResponse.json({ error: "Sign in to upload an event poster." }, { status: 401 });
+  }
+
+  try {
     if (
       typeof body !== "object" ||
       body === null ||
@@ -57,10 +63,12 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ cloudName, apiKey, folder, publicId, timestamp, signature });
   } catch (error) {
-    console.error("Cloudinary signature creation failed.", error);
+    console.error("Cloudinary signature creation failed.", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
     const message =
       error instanceof Error && error.message === "Cloudinary image uploads are not configured."
-        ? error.message
+        ? "Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in Vercel, then redeploy."
         : "Could not prepare the event poster upload.";
     const status = message.includes("not configured") ? 503 : 500;
     return NextResponse.json({ error: message }, { status });

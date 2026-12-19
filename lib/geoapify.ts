@@ -32,12 +32,10 @@ type GeoapifyFeature = {
 };
 
 function getGeoapifyConfig() {
-
-
-  const apiKey = process.env.GEOAPIFY_API_KEY;
+  const apiKey = process.env.GEOAPIFY_API_KEY?.trim();
   if (!apiKey) throw new Error("GEOAPIFY_API_KEY is not configured.");
 
-  const configuredBounds = process.env.GEOAPIFY_BOUNDS;
+  const configuredBounds = process.env.GEOAPIFY_BOUNDS?.trim();
   if (!configuredBounds) return { apiKey, bounds: DEFAULT_BOUNDS };
 
   const values = configuredBounds.split(",").map((value) => Number(value.trim()));
@@ -67,6 +65,20 @@ function getGeoapifyConfig() {
       maxLatitude: values[3],
     },
   };
+}
+
+export function getGeoapifyConfigurationMessage(error: unknown) {
+  if (!(error instanceof Error)) return null;
+
+  if (error.message.includes("GEOAPIFY_API_KEY")) {
+    return "Add GEOAPIFY_API_KEY to Vercel Environment Variables for Production, then redeploy.";
+  }
+
+  if (error.message.includes("GEOAPIFY_BOUNDS")) {
+    return "Remove GEOAPIFY_BOUNDS from Vercel or set it as minLongitude,minLatitude,maxLongitude,maxLatitude.";
+  }
+
+  return null;
 }
 
 function isWithinBounds(longitude: number, latitude: number, bounds: Bounds) {

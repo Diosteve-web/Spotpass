@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { AiUnavailableError } from "@/lib/aiRouter";
 import {
   chooseBestGeoapifyPlace,
+  getGeoapifyConfigurationMessage,
   searchGeoapifyPlaces,
 } from "@/lib/geoapify";
 import { getAuthenticatedSupabaseUser } from "@/lib/server/supabase-auth";
@@ -55,16 +56,13 @@ export async function POST(request: Request) {
     console.error("Geoapify AI candidate search failed.", {
       error: error instanceof Error ? error.name : "UnknownError",
     });
-    const configurationError =
-      error instanceof Error &&
-      (error.message.includes("GEOAPIFY_API_KEY") || error.message.includes("GEOAPIFY_BOUNDS"));
+    const configurationMessage = getGeoapifyConfigurationMessage(error);
     return NextResponse.json(
       {
-        error: configurationError
-          ? "Location search is not configured correctly."
-          : "Location search is temporarily unavailable.",
+        error:
+          configurationMessage ?? "Location search is temporarily unavailable.",
       },
-      { status: configurationError ? 503 : 502 },
+      { status: configurationMessage ? 503 : 502 },
     );
   }
 
