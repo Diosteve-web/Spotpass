@@ -32,18 +32,20 @@ export async function getAuthenticatedAppUser() {
     error,
   } = await supabase.auth.getUser();
 
-  if (error || !user?.id || !user.email) return null;
+  const supabaseId = user?.id;
+  const email = user?.email;
+  if (error || !supabaseId || !email) return null;
 
   const name =
     user.user_metadata?.full_name ||
     user.user_metadata?.name ||
-    user.email.split("@")[0];
+    email.split("@")[0];
 
   const upsertUser = () =>
     prisma.user.upsert({
-      where: { supabaseId: user.id },
-      update: { email: user.email, name },
-      create: { supabaseId: user.id, email: user.email, name },
+      where: { supabaseId },
+      update: { email, name },
+      create: { supabaseId, email, name },
     });
 
   try {
