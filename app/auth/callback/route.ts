@@ -43,25 +43,34 @@ export async function GET(request: Request) {
       } = await supabase.auth.getUser();
 
       if (user) {
-        await prisma.user.upsert({
-          where: { supabaseId: user.id },
-          update: {
-            email: user.email!,
-            name:
-              user.user_metadata?.full_name ||
-              user.user_metadata?.name ||
-              "Student",
-          },
-          create: {
-            supabaseId: user.id,
-            email: user.email!,
-            name:
-              user.user_metadata?.full_name ||
-              user.user_metadata?.name ||
-              "Student",
-            role: "STUDENT",
-          },
-        });
+        const name =
+          user.user_metadata?.full_name ||
+          user.user_metadata?.name ||
+          "Student";
+
+        try {
+          if (!user.email) {
+            throw new Error("Supabase returned a user without an email address.");
+          }
+
+          await prisma.user.upsert({
+            where: { supabaseId: user.id },
+            update: {
+              email: user.email,
+              name,
+            },
+            create: {
+              supabaseId: user.id,
+              email: user.email,
+              name,
+              role: "STUDENT",
+            },
+          });
+        } catch (profileError) {
+          // Supabase owns the auth session. A temporary app-database failure
+          // should not discard a successful login or prevent its redirect.
+          console.error("User signed in, but app profile sync failed.", profileError);
+        }
       }
 
       return NextResponse.redirect(new URL(next, origin));
