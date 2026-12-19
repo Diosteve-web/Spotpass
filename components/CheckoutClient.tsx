@@ -81,7 +81,7 @@ export default function CheckoutClient({
   const [copied, setCopied] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(15 * 60);
   const [activeReference, setActiveReference] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(initialReference));
   const [error, setError] = useState("");
   const [issuedTickets, setIssuedTickets] = useState<IssuedTicket[]>([]);
   const [alerts, setAlerts] = useState<PaymentAlertItem[]>(initialAlerts);
@@ -107,7 +107,6 @@ export default function CheckoutClient({
   useEffect(() => {
     if (!initialReference) return;
     let cancelled = false;
-    setLoading(true);
     axios
       .get<{ status: string; tickets: IssuedTicket[] }>(
         `/api/payments/verify?reference=${encodeURIComponent(initialReference)}`,

@@ -30,6 +30,12 @@ Geoapify's authenticated `/api/venues/search-places` endpoint powers location au
 
 The event studio schema changes are in `prisma/migrations/20261213210000_add_event_venue_cover_ticket_fields`. Review and apply the migration to the target database with `npx prisma migrate deploy` before publishing events with the new fields. No database migration is applied automatically by the app.
 
+## Vercel deployment
+
+The production build runs `prisma generate && next build`. Set `DATABASE_URL` to Neon's pooled connection string and `DIRECT_URL` to its direct (non-pooled) connection string. Apply reviewed schema migrations separately with `npx prisma migrate deploy`; do not run `prisma db push` against production as part of the build.
+
+Set `NEXT_PUBLIC_APP_URL` to the deployed site's origin (for example, `https://spotpass-xxxx.vercel.app`). Paystack checkout sends each transaction back to `/events/<event-id>/checkout?reference=<reference>`, where the app verifies the reference with Paystack. Configure the Paystack webhook as `https://<vercel-domain>/api/payments/webhook`; the nested `/api/payments/webhook/paystack` endpoint is also supported. Both endpoints require `PAYSTACK_SECRET_KEY`.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

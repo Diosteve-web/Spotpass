@@ -145,11 +145,14 @@ export async function POST(request: Request) {
     );
   }
 
-  const appUrl =
-    process.env.NEXT_PUBLIC_APP_URL ||
-    new URL(request.url).origin;
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin;
 
   try {
+    const appOrigin = new URL(appUrl).origin;
+    const callbackUrl = new URL(
+      `/events/${encodeURIComponent(eventId)}/checkout?reference=${encodeURIComponent(reference)}`,
+      appOrigin,
+    ).toString();
     const paystackRes = await axios.post<{
       status: boolean;
       data?: { authorization_url: string; access_code: string; reference: string };
@@ -159,7 +162,7 @@ export async function POST(request: Request) {
         email,
         amount: Math.round(totalAmount * 100),
         reference,
-        callback_url: `${appUrl}/events/${eventId}/checkout?reference=${encodeURIComponent(reference)}`,
+        callback_url: callbackUrl,
         metadata: {
           orderId: order.id,
           eventId,

@@ -21,6 +21,8 @@ export function generateOrderReference() {
  */
 export async function fulfillPaidOrder(reference: string) {
   const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "reference" = ${reference} FOR UPDATE`;
+
     const order = await tx.order.findUnique({
       where: { reference },
       include: {

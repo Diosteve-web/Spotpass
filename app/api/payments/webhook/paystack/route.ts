@@ -2,6 +2,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { fulfillPaidOrder } from "@/lib/payments";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 export async function POST(request: Request) {
   const secret = process.env.PAYSTACK_SECRET_KEY;
   if (!secret) {
@@ -19,14 +22,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid Paystack signature." }, { status: 401 });
   }
 
-  let payload: { event?: string; data?: { reference?: string } };
+  let payload: { event?: string; data?: { reference?: unknown } };
   try {
-    payload = JSON.parse(rawBody) as { event?: string; data?: { reference?: string } };
+    payload = JSON.parse(rawBody) as {
+      event?: string;
+      data?: { reference?: unknown };
+    };
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
   }
 
-  if (payload.event === "charge.success" && payload.data?.reference) {
+  if (
+    payload.event === "charge.success" &&
+    typeof payload.data?.reference === "string" &&
+    payload.data.reference.length > 0
+  ) {
     await fulfillPaidOrder(payload.data.reference);
   }
 

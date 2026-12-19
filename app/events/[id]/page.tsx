@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { ArrowLeft } from "lucide-react";
 import EventDetailClient from "@/components/EventDetailClient";
 import Navbar from "@/components/Navbar";
+import { getRecentCutoff } from "@/lib/get-recent-cutoff";
 import { prisma } from "@/lib/prisma";
 
 function getPricingBadge(prices: number[]) {
@@ -59,7 +60,7 @@ async function EventDetailContent({
 }) {
   await connection();
   const { id } = await params;
-  const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const since24h = getRecentCutoff(24);
 
   let event;
   try {

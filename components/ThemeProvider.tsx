@@ -5,7 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
@@ -23,15 +23,38 @@ const ThemeContext = createContext<ThemeContextValue>({
   setTheme: () => {},
 });
 
-function resolveTheme(mode: ThemeMode): "light" | "dark" {
-  if (mode === "dark" || mode === "light") return mode;
-  if (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-color-scheme: dark)").matches
-  ) {
-    return "dark";
+function getStoredTheme(defaultTheme: ThemeMode): ThemeMode {
+  if (typeof window === "undefined") return defaultTheme;
+  const saved = window.localStorage.getItem("spotpass-theme");
+  return saved === "light" || saved === "dark" || saved === "system"
+    ? saved
+    : defaultTheme;
+}
+
+function subscribeToTheme(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener("spotpass-theme-change", callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener("spotpass-theme-change", callback);
+  };
+}
+
+function subscribeToSystemTheme(callback: () => void) {
+  const media = window.matchMedia("(prefers-color-scheme: dark)");
+  media.addEventListener("change", callback);
+  return () => media.removeEventListener("change", callback);
+}
+
+function getSystemThemeSnapshot() {
+  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
+function resolveTheme(mode: ThemeMode, systemDark: boolean): "light" | "dark" {
+  if (mode === "system") {
+    return systemDark ? "dark" : "light";
   }
-  return "light";
+  return mode;
 }
 
 export function ThemeProvider({
@@ -43,37 +66,31 @@ export function ThemeProvider({
   defaultTheme?: ThemeMode;
   enableSystem?: boolean;
 }) {
-  const [theme, setThemeState] = useState<ThemeMode>(defaultTheme);
-  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">(
-    defaultTheme === "dark" ? "dark" : "light",
+  const getTheme = useCallback(
+    () => getStoredTheme(defaultTheme),
+    [defaultTheme],
   );
-
-  const applyTheme = useCallback((mode: ThemeMode) => {
-    const resolved = resolveTheme(mode);
-    setResolvedTheme(resolved);
-    const root = document.documentElement;
-    if (resolved === "dark") {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
-  }, []);
+  const getDefaultTheme = useCallback(() => defaultTheme, [defaultTheme]);
+  const theme = useSyncExternalStore(
+    subscribeToTheme,
+    getTheme,
+    getDefaultTheme,
+  );
+  const systemDark = useSyncExternalStore(
+    subscribeToSystemTheme,
+    getSystemThemeSnapshot,
+    () => false,
+  );
+  const resolvedTheme = resolveTheme(theme, systemDark);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("spotpass-theme") as ThemeMode | null;
-    const initial = saved ?? defaultTheme;
-    setThemeState(initial);
-    applyTheme(initial);
-  }, [defaultTheme, applyTheme]);
+    document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
+  }, [resolvedTheme]);
 
-  const setTheme = useCallback(
-    (next: ThemeMode) => {
-      setThemeState(next);
-      window.localStorage.setItem("spotpass-theme", next);
-      applyTheme(next);
-    },
-    [applyTheme],
-  );
+  const setTheme = useCallback((next: ThemeMode) => {
+    window.localStorage.setItem("spotpass-theme", next);
+    window.dispatchEvent(new Event("spotpass-theme-change"));
+  }, []);
 
   return (
     <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme }}>
