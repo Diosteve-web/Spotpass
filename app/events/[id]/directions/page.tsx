@@ -58,6 +58,8 @@ async function EventDirectionsContent({
       select: {
         id: true,
         title: true,
+        venueName: true,
+        address: true,
         location: true,
         latitude: true,
         longitude: true,
@@ -106,7 +108,8 @@ async function EventDirectionsContent({
       <EventDirectionsPageClient
         eventId={event.id}
         eventTitle={event.title}
-        location={event.location ?? ""}
+        venueName={event.venueName ?? ""}
+        location={event.address || event.location || ""}
         latitude={event.latitude}
         longitude={event.longitude}
       />
