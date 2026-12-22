@@ -4,8 +4,7 @@ import axios from "axios";
 import Image from "next/image";
 import Link from "next/link";
 import { CalendarDays, Navigation, Send } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { getDisplayErrorMessage } from "@/lib/error-message";
 import type { ChatMessageItem } from "@/components/EventDetailClient";
 
@@ -56,7 +55,6 @@ export default function EventChatClient({
   groups,
   initialMessages,
 }: EventChatClientProps) {
-  const supabase = useMemo(() => createClient(), []);
   const [messages, setMessages] = useState<ChatMessageItem[]>(initialMessages);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -69,44 +67,27 @@ export default function EventChatClient({
 
   useEffect(() => {
     let active = true;
-    const channel = supabase
-      .channel(`event-chat-${currentEvent.id}`)
-      .on("broadcast", { event: "message" }, (payload) => {
-        const incoming = payload.payload as ChatMessageItem | undefined;
-        if (!incoming?.id || incoming.eventId !== currentEvent.id) return;
-        setMessages((prev) => mergeChatMessages(prev, [incoming]));
-      })
-      .subscribe((status) => {
+    const refreshMessages = async () => {
+      try {
+        const { data } = await axios.get<{ messages: ChatMessageItem[] }>(
+          "/api/chat/message",
+          { params: { eventId: currentEvent.id } },
+        );
         if (!active) return;
-        if (status === "SUBSCRIBED") {
-          setConnectionStatus("live");
-          // Re-fetch after reconnect so messages sent while offline are restored.
-          void axios
-            .get<{ messages: ChatMessageItem[] }>("/api/chat/message", {
-              params: { eventId: currentEvent.id },
-            })
-            .then(({ data }) => {
-              if (active) {
-                setMessages((prev) => mergeChatMessages(prev, data.messages));
-              }
-            })
-            .catch(() => {
-              // Keep the messages already on screen if history cannot refresh.
-            });
-        } else if (
-          status === "CHANNEL_ERROR" ||
-          status === "TIMED_OUT" ||
-          status === "CLOSED"
-        ) {
-          setConnectionStatus("reconnecting");
-        }
-      });
+        setMessages((prev) => mergeChatMessages(prev, data.messages));
+        setConnectionStatus("live");
+      } catch {
+        if (active) setConnectionStatus("reconnecting");
+      }
+    };
+    void refreshMessages();
+    const timer = window.setInterval(() => void refreshMessages(), 5_000);
 
     return () => {
       active = false;
-      void supabase.removeChannel(channel);
+      window.clearInterval(timer);
     };
-  }, [supabase, currentEvent.id]);
+  }, [currentEvent.id]);
 
   useEffect(() => {
     const container = messagesRef.current;
@@ -246,10 +227,10 @@ export default function EventChatClient({
                 }`}
               />
               {connectionStatus === "live"
-                ? "Live"
+                ? "Auto-refreshing"
                 : connectionStatus === "connecting"
                   ? "Connecting..."
-                  : "Reconnecting..."}
+                  : "Refresh paused"}
             </span>
           </div>
 

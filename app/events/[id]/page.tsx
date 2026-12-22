@@ -7,6 +7,7 @@ import EventDetailClient from "@/components/EventDetailClient";
 import Navbar from "@/components/Navbar";
 import { getRecentCutoff } from "@/lib/get-recent-cutoff";
 import { prisma } from "@/lib/prisma";
+import { getAuthenticatedAppUser } from "@/lib/server/app-user";
 
 function getPricingBadge(prices: number[]) {
   if (prices.length === 0) return "Tickets soon";
@@ -62,10 +63,22 @@ async function EventDetailContent({
   const { id } = await params;
   const since24h = getRecentCutoff(24);
 
+  let currentUser = null;
   let event;
+  let canViewChat = false;
+  let messages: Array<{
+    id: string;
+    eventId: string;
+    senderId: string;
+    senderName: string;
+    role: "ORGANIZER" | "ATTENDEE" | "SYSTEM";
+    content: string;
+    createdAt: Date;
+  }> = [];
   try {
+    currentUser = await getAuthenticatedAppUser();
     event = await prisma.event.findUnique({
-      where: { id },
+      where: { id, status: "PUBLISHED" },
       include: {
         organizer: { select: { name: true } },
         ticketTiers: { orderBy: { price: "asc" } },
@@ -79,13 +92,37 @@ async function EventDetailContent({
             },
           },
         },
-        messages: {
-          where: { createdAt: { gte: since24h } },
-          orderBy: { createdAt: "desc" },
-          take: 40,
-        },
       },
     });
+    if (event && !event.isPublic) {
+      if (currentUser?.id !== event.organizerId) event = null;
+    }
+    if (event && currentUser) {
+      canViewChat = currentUser.id === event.organizerId;
+      if (!canViewChat) {
+        const ticket = await prisma.ticket.findFirst({
+          where: {
+            status: { in: ["VALID", "USED"] },
+            order: {
+              is: {
+                userId: currentUser.id,
+                eventId: event.id,
+                status: "PAID",
+              },
+            },
+          },
+          select: { id: true },
+        });
+        canViewChat = Boolean(ticket);
+      }
+      if (canViewChat) {
+        messages = await prisma.message.findMany({
+          where: { eventId: event.id, createdAt: { gte: since24h } },
+          orderBy: { createdAt: "desc" },
+          take: 40,
+        });
+      }
+    }
   } catch (error) {
     console.error("Event detail could not be loaded.", error);
     return (
@@ -140,7 +177,8 @@ async function EventDetailContent({
         quantity: t.quantity,
         sold: t.sold,
       }))}
-      initialMessages={event.messages.slice().reverse().map((m) => ({
+      canViewChat={canViewChat}
+      initialMessages={messages.slice().reverse().map((m) => ({
         id: m.id,
         eventId: m.eventId,
         senderId: m.senderId,

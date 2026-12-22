@@ -13,7 +13,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { MapPoint } from "@/components/LeafletRouteMap";
 import { useUserLocation } from "@/hooks/useUserLocation";
 import type { Place, RouteResult } from "@/lib/maps/map.types";
@@ -113,15 +113,19 @@ export default function EventDirectionsPageClient({
   const lastRouteOriginRef = useRef<{ lat: number; lng: number } | null>(null);
   const reroutingRef = useRef(false);
 
-  const activeStart = manualStart
-    ? { lat: manualStart.lat, lng: manualStart.lng, label: manualStart.label }
-    : gpsLocation
-      ? {
-          lat: gpsLocation.lat,
-          lng: gpsLocation.lng,
-          label: accuracy ? `GPS (±${accuracy}m)` : "Your current GPS location",
-        }
-      : null;
+  const activeStart = useMemo(
+    () =>
+      manualStart
+        ? { lat: manualStart.lat, lng: manualStart.lng, label: manualStart.label }
+        : gpsLocation
+          ? {
+              lat: gpsLocation.lat,
+              lng: gpsLocation.lng,
+              label: accuracy ? `GPS (±${accuracy}m)` : "Your current GPS location",
+            }
+          : null,
+    [manualStart, gpsLocation, accuracy],
+  );
 
   const calculateRoute = useCallback(
     async (start: { lat: number; lng: number }, travelMode: "walk" | "drive") => {
@@ -187,7 +191,9 @@ export default function EventDirectionsPageClient({
         );
         if (distToNext <= 25) {
           const nextIdx = currentStepIndex + 1;
-          setCurrentStepIndex(nextIdx);
+          window.setTimeout(() => {
+            setCurrentStepIndex((current) => Math.max(current, nextIdx));
+          }, 0);
           if (voiceEnabled) {
             speakStep(steps[nextIdx]);
           }

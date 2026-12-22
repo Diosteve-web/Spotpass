@@ -1,12 +1,46 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { broadcastRealtime } from "@/lib/realtime";
+import { consumeRateLimit } from "@/lib/rate-limit";
 import { getAuthenticatedAppUser } from "@/lib/server/app-user";
 
 export async function GET(request: Request) {
+  const user = await getAuthenticatedAppUser();
+  if (!user) {
+    return NextResponse.json({ error: "Sign in with a ticket to view event chat." }, { status: 401 });
+  }
+
+  const limit = await consumeRateLimit(`chat-read:${user.id}`, 30, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many chat refreshes. Wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+    );
+  }
+
   const eventId = new URL(request.url).searchParams.get("eventId")?.trim() ?? "";
   if (!eventId) {
     return NextResponse.json({ error: "eventId is required." }, { status: 400 });
+  }
+
+  const event = await prisma.event.findUnique({
+    where: { id: eventId, status: "PUBLISHED" },
+    select: { id: true, isPublic: true, organizerId: true },
+  });
+  if (!event) return NextResponse.json({ error: "Event not found." }, { status: 404 });
+  if (event.organizerId !== user.id) {
+    if (!event.isPublic) {
+      return NextResponse.json({ error: "Event not found." }, { status: 404 });
+    }
+    const ticket = await prisma.ticket.findFirst({
+      where: {
+        status: { in: ["VALID", "USED"] },
+        order: { is: { userId: user.id, eventId: event.id, status: "PAID" } },
+      },
+      select: { id: true },
+    });
+    if (!ticket) {
+      return NextResponse.json({ error: "A paid ticket is required to view this event chat." }, { status: 403 });
+    }
   }
 
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -45,6 +79,14 @@ export async function POST(request: Request) {
     );
   }
 
+  const limit = await consumeRateLimit(`chat-message:${user.id}`, 20, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many messages. Wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+    );
+  }
+
   let body: { eventId?: unknown; content?: unknown };
   try {
     body = (await request.json()) as { eventId?: unknown; content?: unknown };
@@ -64,11 +106,30 @@ export async function POST(request: Request) {
 
   const event = await prisma.event.findUnique({
     where: { id: eventId },
-    select: { id: true, organizerId: true },
+    select: { id: true, organizerId: true, status: true, isPublic: true },
   });
 
-  if (!event) {
+  if (!event || event.status !== "PUBLISHED") {
     return NextResponse.json({ error: "Event not found." }, { status: 404 });
+  }
+  if (!event.isPublic && event.organizerId !== user.id) {
+    return NextResponse.json({ error: "Event not found." }, { status: 404 });
+  }
+
+  if (event.organizerId !== user.id) {
+    const ticket = await prisma.ticket.findFirst({
+      where: {
+        status: { in: ["VALID", "USED"] },
+        order: { is: { userId: user.id, eventId: event.id, status: "PAID" } },
+      },
+      select: { id: true },
+    });
+    if (!ticket) {
+      return NextResponse.json(
+        { error: "A paid ticket is required to post in this event chat." },
+        { status: 403 },
+      );
+    }
   }
 
   const role = event.organizerId === user.id ? "ORGANIZER" : "ATTENDEE";
@@ -97,8 +158,6 @@ export async function POST(request: Request) {
     ...message,
     createdAt: message.createdAt.toISOString(),
   };
-
-  await broadcastRealtime(`event-chat-${event.id}`, "message", serialized);
 
   return NextResponse.json({ message: serialized }, { status: 201 });
 }

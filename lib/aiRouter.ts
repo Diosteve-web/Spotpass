@@ -57,17 +57,21 @@ function errorName(error: unknown) {
 
 export async function askAI({
   messages,
-  preferredProvider = "groq",
+  preferredProvider,
 }: {
   messages: ChatCompletionMessageParam[];
   preferredProvider?: PreferredAIProvider;
 }): Promise<string> {
   if (messages.length === 0) throw new Error("AI messages are required.");
 
+  const configuredProvider = process.env.AI_PROVIDER?.trim().toLowerCase();
+  const provider =
+    preferredProvider || (configuredProvider === "openai" ? "openai" : "groq");
+
   try {
-    return await callPrimaryAI(preferredProvider, messages);
+    return await callPrimaryAI(provider, messages);
   } catch (primaryError) {
-    console.warn(`Primary AI provider ${preferredProvider} failed; trying Cloudflare Workers AI.`, {
+    console.warn(`Primary AI provider ${provider} failed; trying Cloudflare Workers AI.`, {
       error: errorName(primaryError),
     });
   }

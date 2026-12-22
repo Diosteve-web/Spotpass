@@ -6,6 +6,7 @@ import {
   generateOrderReference,
 } from "@/lib/payments";
 import { prisma } from "@/lib/prisma";
+import { consumeRateLimit } from "@/lib/rate-limit";
 import { getAuthenticatedAppUser } from "@/lib/server/app-user";
 
 type InitializeBody = {
@@ -17,12 +18,30 @@ type InitializeBody = {
   method?: unknown;
 };
 
+function getBankTransferDetails() {
+  const bankName = process.env.BANK_TRANSFER_BANK_NAME?.trim();
+  const accountName = process.env.BANK_TRANSFER_ACCOUNT_NAME?.trim();
+  const accountNumber = process.env.BANK_TRANSFER_ACCOUNT_NUMBER?.trim();
+  if (!bankName || !accountName || !/^\d{10}$/.test(accountNumber ?? "")) {
+    return null;
+  }
+  return { bankName, accountName, accountNumber };
+}
+
 export async function POST(request: Request) {
   const user = await getAuthenticatedAppUser();
   if (!user) {
     return NextResponse.json(
       { error: "Sign in to purchase tickets." },
       { status: 401 },
+    );
+  }
+
+  const limit = await consumeRateLimit(`payment-initialize:${user.id}`, 10, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many checkout attempts. Wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
     );
   }
 
@@ -63,7 +82,11 @@ export async function POST(request: Request) {
         select: {
           id: true,
           title: true,
+          organizerId: true,
+          isPublic: true,
           serviceFeePayer: true,
+          status: true,
+          endsAt: true,
           organizer: { select: { name: true } },
         },
       },
@@ -75,6 +98,19 @@ export async function POST(request: Request) {
       { error: "Ticket tier not found for this event." },
       { status: 404 },
     );
+  }
+
+  if (
+    tier.event.status !== "PUBLISHED" ||
+    (tier.event.endsAt && tier.event.endsAt <= new Date())
+  ) {
+    return NextResponse.json(
+      { error: "Ticket sales are closed for this event." },
+      { status: 409 },
+    );
+  }
+  if (!tier.event.isPublic && tier.event.organizerId !== user.id) {
+    return NextResponse.json({ error: "Event not found." }, { status: 404 });
   }
 
   if (tier.sold + quantity > tier.quantity) {
@@ -89,6 +125,34 @@ export async function POST(request: Request) {
   const serviceFee = calculateServiceFee(subtotal, tier.event.serviceFeePayer);
   const totalAmount = subtotal + serviceFee;
   const reference = generateOrderReference();
+
+  const bankDetails =
+    method === "BANK_TRANSFER" && totalAmount > 0
+      ? getBankTransferDetails()
+      : null;
+  if (method === "BANK_TRANSFER" && totalAmount > 0 && !bankDetails) {
+    return NextResponse.json(
+      {
+        error:
+          "Bank transfer is not configured. Add a verified bank name, account name, and 10-digit account number before enabling this option.",
+      },
+      { status: 503 },
+    );
+  }
+
+  const paystackSecret =
+    method === "CARD" && totalAmount > 0
+      ? process.env.PAYSTACK_SECRET_KEY
+      : undefined;
+  if (method === "CARD" && totalAmount > 0 && !paystackSecret) {
+    return NextResponse.json(
+      {
+        error:
+          "Paystack is not configured yet (PAYSTACK_SECRET_KEY missing). Use Bank Transfer instead.",
+      },
+      { status: 503 },
+    );
+  }
 
   const order = await prisma.order.create({
     data: {
@@ -117,32 +181,19 @@ export async function POST(request: Request) {
     });
   }
 
-  if (method === "BANK_TRANSFER") {
-    const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+  if (method === "BANK_TRANSFER" && totalAmount > 0 && bankDetails) {
     return NextResponse.json({
       method: "BANK_TRANSFER",
       reference,
       orderId: order.id,
       amount: totalAmount,
       serviceFee,
-      expiresAt,
-      bankDetails: {
-        bankName: "Providus Bank (Spotpass)",
-        accountName: `Spotpass / ${tier.event.organizer?.name || "Organizer"}`,
-        accountNumber: "9901847261",
-      },
+      bankDetails,
     });
   }
 
-  const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
   if (!paystackSecret) {
-    return NextResponse.json(
-      {
-        error:
-          "Paystack is not configured yet (PAYSTACK_SECRET_KEY missing). Use Bank Transfer instead.",
-      },
-      { status: 503 },
-    );
+    return NextResponse.json({ error: "Payment provider is unavailable." }, { status: 503 });
   }
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin;
@@ -181,6 +232,10 @@ export async function POST(request: Request) {
     );
 
     if (!paystackRes.data.status || !paystackRes.data.data?.authorization_url) {
+      await prisma.order.updateMany({
+        where: { id: order.id, status: "PENDING" },
+        data: { status: "FAILED" },
+      });
       return NextResponse.json(
         { error: "Paystack could not initialize checkout." },
         { status: 502 },
@@ -195,6 +250,10 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error("Paystack initialization failed.", error);
+    await prisma.order.updateMany({
+      where: { id: order.id, status: "PENDING" },
+      data: { status: "FAILED" },
+    });
     return NextResponse.json(
       { error: "Could not reach Paystack right now. Try Bank Transfer." },
       { status: 502 },

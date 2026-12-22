@@ -7,6 +7,7 @@ import EventChatClient from "@/components/EventChatClient";
 import Navbar from "@/components/Navbar";
 import { getRecentCutoff } from "@/lib/get-recent-cutoff";
 import { prisma } from "@/lib/prisma";
+import { getAuthenticatedAppUser } from "@/lib/server/app-user";
 
 function ChatLoading() {
   return (
@@ -44,8 +45,18 @@ async function EventChatContent({
   await connection();
   const { id } = await params;
   const since24h = getRecentCutoff(24);
+  const currentUser = await getAuthenticatedAppUser();
 
   let event;
+  let messages: Array<{
+    id: string;
+    eventId: string;
+    senderId: string;
+    senderName: string;
+    role: "ORGANIZER" | "ATTENDEE" | "SYSTEM";
+    content: string;
+    createdAt: Date;
+  }> = [];
   let activeGroups: Array<{
     id: string;
     title: string;
@@ -55,30 +66,51 @@ async function EventChatContent({
   }> = [];
 
   try {
-    [event, activeGroups] = await Promise.all([
-      prisma.event.findUnique({
-        where: { id },
-        include: {
-          messages: {
-            where: { createdAt: { gte: since24h } },
-            orderBy: { createdAt: "desc" },
-            take: 100,
-          },
-        },
-      }),
-      prisma.event.findMany({
-        where: { isPublic: true },
-        orderBy: { startsAt: "asc" },
-        take: 8,
-        include: {
-          _count: {
-            select: {
-              messages: { where: { createdAt: { gte: since24h } } },
+    event = await prisma.event.findUnique({
+      where: { id, status: "PUBLISHED" },
+    });
+    if (event && currentUser) {
+      let canViewChat = currentUser.id === event.organizerId;
+      if (!canViewChat && event.isPublic) {
+        const ticket = await prisma.ticket.findFirst({
+          where: {
+            status: { in: ["VALID", "USED"] },
+            order: {
+              is: {
+                userId: currentUser.id,
+                eventId: event.id,
+                status: "PAID",
+              },
             },
           },
+          select: { id: true },
+        });
+        canViewChat = Boolean(ticket);
+      }
+      if (!canViewChat) event = null;
+    } else {
+      event = null;
+    }
+
+    if (event) {
+      messages = await prisma.message.findMany({
+        where: { eventId: event.id, createdAt: { gte: since24h } },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      });
+    }
+    activeGroups = await prisma.event.findMany({
+      where: { isPublic: true, status: "PUBLISHED" },
+      orderBy: { startsAt: "asc" },
+      take: 8,
+      include: {
+        _count: {
+          select: {
+            messages: { where: { createdAt: { gte: since24h } } },
+          },
         },
-      }),
-    ]);
+      },
+    });
   } catch (error) {
     console.error("Live chat could not be loaded.", error);
     return (
@@ -126,7 +158,7 @@ async function EventChatContent({
           coverImageUrl: g.coverImageUrl,
           messageCount: g._count.messages,
         }))}
-        initialMessages={event.messages.slice().reverse().map((m) => ({
+        initialMessages={messages.slice().reverse().map((m) => ({
           id: m.id,
           eventId: m.eventId,
           senderId: m.senderId,

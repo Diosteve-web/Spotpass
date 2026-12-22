@@ -1,6 +1,7 @@
 "use client";
 
 import axios from "axios";
+import Image from "next/image";
 import {
   AlertCircle,
   BellRing,
@@ -11,21 +12,12 @@ import {
   Landmark,
   LoaderCircle,
   QrCode,
+  Ticket,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useEffect, useState } from "react";
 import { getDisplayErrorMessage } from "@/lib/error-message";
+import { generateTicketQrDataUrl } from "@/lib/qrGenerator";
 import type { EventTierItem } from "@/components/EventDetailClient";
-
-export type PaymentAlertItem = {
-  id: string;
-  reference: string | null;
-  attendeeName: string;
-  amount: number;
-  paymentMethod: "BANK_TRANSFER" | "CARD";
-  status: string;
-  createdAt: string;
-};
 
 type CheckoutClientProps = {
   event: {
@@ -38,7 +30,8 @@ type CheckoutClientProps = {
   initialTierId?: string;
   initialQty?: number;
   initialReference?: string;
-  initialAlerts: PaymentAlertItem[];
+  bankTransferEnabled: boolean;
+  cardPaymentEnabled: boolean;
   userEmail?: string;
   userName?: string;
 };
@@ -47,6 +40,12 @@ type IssuedTicket = {
   id: string;
   code: string;
   status: string;
+};
+
+type BankTransferDetails = {
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
 };
 
 function formatNaira(value: number) {
@@ -61,11 +60,11 @@ export default function CheckoutClient({
   initialTierId,
   initialQty = 1,
   initialReference,
-  initialAlerts,
+  bankTransferEnabled,
+  cardPaymentEnabled,
   userEmail = "",
   userName = "",
 }: CheckoutClientProps) {
-  const supabase = useMemo(() => createClient(), []);
   const nameParts = userName.trim().split(/\s+/);
 
   const [selectedTierId, setSelectedTierId] = useState(
@@ -76,15 +75,18 @@ export default function CheckoutClient({
   const [email, setEmail] = useState(userEmail);
   const [firstName, setFirstName] = useState(nameParts[0] ?? "");
   const [lastName, setLastName] = useState(nameParts.slice(1).join(" "));
-  const [tab, setTab] = useState<"BANK_TRANSFER" | "CARD">("BANK_TRANSFER");
+  const [tab, setTab] = useState<"BANK_TRANSFER" | "CARD">(
+    bankTransferEnabled ? "BANK_TRANSFER" : "CARD",
+  );
 
   const [copied, setCopied] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(15 * 60);
   const [activeReference, setActiveReference] = useState<string | null>(null);
+  const [bankDetails, setBankDetails] = useState<BankTransferDetails | null>(null);
+  const [transferRequested, setTransferRequested] = useState(false);
+  const [ticketQrCodes, setTicketQrCodes] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(Boolean(initialReference));
   const [error, setError] = useState("");
   const [issuedTickets, setIssuedTickets] = useState<IssuedTicket[]>([]);
-  const [alerts, setAlerts] = useState<PaymentAlertItem[]>(initialAlerts);
 
   const selectedTier = tiers.find((t) => t.id === selectedTierId) ?? tiers[0];
   const subtotal = (selectedTier?.price ?? 0) * quantity;
@@ -94,14 +96,24 @@ export default function CheckoutClient({
       : Math.round(subtotal * 0.035 + 100);
   const totalAmount = subtotal + serviceFee;
 
-  // Countdown timer for Bank Transfer window
   useEffect(() => {
-    if (tab !== "BANK_TRANSFER" || issuedTickets.length > 0) return;
-    const id = setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(id);
-  }, [tab, issuedTickets.length]);
+    let active = true;
+    void Promise.all(
+      issuedTickets.map(async (ticket) => [
+        ticket.id,
+        await generateTicketQrDataUrl(ticket.code),
+      ] as const),
+    )
+      .then((entries) => {
+        if (active) setTicketQrCodes(Object.fromEntries(entries));
+      })
+      .catch((err) => {
+        console.error("Could not create ticket QR codes.", err);
+      });
+    return () => {
+      active = false;
+    };
+  }, [issuedTickets]);
 
   // Verify Paystack callback if ?reference=... is present
   useEffect(() => {
@@ -114,6 +126,9 @@ export default function CheckoutClient({
       .then(({ data }) => {
         if (!cancelled && data.status === "PAID") {
           setIssuedTickets(data.tickets);
+        } else if (!cancelled && data.status === "AWAITING_VERIFICATION") {
+          setActiveReference(initialReference);
+          setTransferRequested(true);
         }
       })
       .catch(() => {
@@ -127,70 +142,88 @@ export default function CheckoutClient({
     };
   }, [initialReference]);
 
-  // Live payment alerts WebSocket subscription
   useEffect(() => {
-    const channel = supabase
-      .channel(`payment-alerts-event-${event.id}`)
-      .on("broadcast", { event: "payment" }, (payload) => {
-        const incoming = payload.payload as PaymentAlertItem | undefined;
-        if (!incoming?.id) return;
-        setAlerts((prev) =>
-          prev.some((a) => a.id === incoming.id) ? prev : [incoming, ...prev].slice(0, 6),
-        );
-      })
-      .subscribe();
-
-    return () => {
-      void supabase.removeChannel(channel);
+    if (!activeReference || !transferRequested) return;
+    let cancelled = false;
+    const checkStatus = async () => {
+      try {
+        const { data } = await axios.get<{
+          status: string;
+          tickets: IssuedTicket[];
+        }>(`/api/payments/verify?reference=${encodeURIComponent(activeReference)}`);
+        if (!cancelled && data.status === "PAID") setIssuedTickets(data.tickets);
+      } catch {
+        // Keep the pending state visible; the organizer can still complete review.
+      }
     };
-  }, [supabase, event.id]);
-
-  const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
-  const secs = String(secondsLeft % 60).padStart(2, "0");
+    const timer = window.setInterval(() => void checkStatus(), 10_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeReference, transferRequested]);
 
   async function handleCopyAccount() {
-    await navigator.clipboard.writeText("9901847261");
+    if (!bankDetails) return;
+    await navigator.clipboard.writeText(bankDetails.accountNumber);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
 
-  async function handleBankTransferAlert() {
+  async function handleStartBankTransfer() {
     if (!selectedTier || loading) return;
     setLoading(true);
     setError("");
 
     try {
-      let ref = activeReference;
-      if (!ref) {
-        const initRes = await axios.post<{
-          reference: string;
-          free?: boolean;
-          tickets?: IssuedTicket[];
-        }>("/api/payments/initialize", {
-          eventId: event.id,
-          tierId: selectedTier.id,
-          quantity,
-          email: email.trim(),
-          name: `${firstName} ${lastName}`.trim(),
-          method: "BANK_TRANSFER",
-        });
-        if (initRes.data.free && initRes.data.tickets) {
-          setIssuedTickets(initRes.data.tickets);
-          setLoading(false);
-          return;
-        }
-        ref = initRes.data.reference;
-        setActiveReference(ref);
+      const { data } = await axios.post<{
+        reference: string;
+        free?: boolean;
+        tickets?: IssuedTicket[];
+        bankDetails?: BankTransferDetails;
+      }>("/api/payments/initialize", {
+        eventId: event.id,
+        tierId: selectedTier.id,
+        quantity,
+        email: email.trim(),
+        name: `${firstName} ${lastName}`.trim(),
+        method: "BANK_TRANSFER",
+      });
+      if (data.free && data.tickets) {
+        setIssuedTickets(data.tickets);
+        setLoading(false);
+        return;
       }
 
-      const confirmRes = await axios.post<{
-        confirmed: boolean;
-        tickets: IssuedTicket[];
-      }>("/api/payments/confirm-transfer", { reference: ref });
-
-      setIssuedTickets(confirmRes.data.tickets);
+      if (!data.bankDetails) throw new Error("Bank details were not returned.");
+      setActiveReference(data.reference);
+      setBankDetails(data.bankDetails);
     } catch (err) {
-      setError(getDisplayErrorMessage(err, "Could not send transfer alert."));
+      setError(getDisplayErrorMessage(err, "Could not prepare bank transfer."));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleBankTransferAlert() {
+    if (!activeReference || loading || transferRequested) return;
+    setLoading(true);
+    setError("");
+    try {
+      const { data } = await axios.post<{
+        status: string;
+        tickets?: IssuedTicket[];
+      }>("/api/payments/confirm-transfer", { reference: activeReference });
+      if (data.status === "PAID" && data.tickets) {
+        setIssuedTickets(data.tickets);
+      } else if (data.status === "AWAITING_VERIFICATION") {
+        setTransferRequested(true);
+        const url = new URL(window.location.href);
+        url.searchParams.set("reference", activeReference);
+        window.history.replaceState(null, "", url);
+      }
+    } catch (err) {
+      setError(getDisplayErrorMessage(err, "Could not submit the transfer for review."));
     } finally {
       setLoading(false);
     }
@@ -250,11 +283,15 @@ export default function CheckoutClient({
             return (
               <div
                 key={tier.id}
-                onClick={() => setSelectedTierId(tier.id)}
+                onClick={() => {
+                  if (!activeReference) setSelectedTierId(tier.id);
+                }}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") setSelectedTierId(tier.id);
+                  if (!activeReference && (e.key === "Enter" || e.key === " ")) {
+                    setSelectedTierId(tier.id);
+                  }
                 }}
                 className={`flex cursor-pointer items-center justify-between gap-3 rounded-2xl border p-4 transition ${
                   active
@@ -282,6 +319,7 @@ export default function CheckoutClient({
                     >
                       <button
                         type="button"
+                        disabled={Boolean(activeReference)}
                         onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                         className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-[#06301C] hover:bg-[#E8F5E9] dark:text-white"
                       >
@@ -292,6 +330,7 @@ export default function CheckoutClient({
                       </span>
                       <button
                         type="button"
+                        disabled={Boolean(activeReference)}
                         onClick={() => setQuantity((q) => Math.min(20, q + 1))}
                         className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-[#06301C] hover:bg-[#E8F5E9] dark:text-white"
                       >
@@ -309,6 +348,7 @@ export default function CheckoutClient({
           <input
             type="checkbox"
             checked={forMe}
+            disabled={Boolean(activeReference)}
             onChange={(e) => setForMe(e.target.checked)}
             className="h-4 w-4 rounded accent-[#06301C]"
           />
@@ -323,6 +363,7 @@ export default function CheckoutClient({
             <input
               type="email"
               value={email}
+              disabled={Boolean(activeReference)}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Email address"
               className="h-10 w-full rounded-xl border border-[#DCE8E0] bg-white px-3 text-xs text-[#06301C] outline-none focus:border-[#0FA958] dark:border-white/10 dark:bg-[#0B1B12] dark:text-white"
@@ -331,6 +372,7 @@ export default function CheckoutClient({
               <input
                 type="text"
                 value={firstName}
+                disabled={Boolean(activeReference)}
                 onChange={(e) => setFirstName(e.target.value)}
                 placeholder="First name"
                 className="h-10 rounded-xl border border-[#DCE8E0] bg-white px-3 text-xs text-[#06301C] outline-none focus:border-[#0FA958] dark:border-white/10 dark:bg-[#0B1B12] dark:text-white"
@@ -338,6 +380,7 @@ export default function CheckoutClient({
               <input
                 type="text"
                 value={lastName}
+                disabled={Boolean(activeReference)}
                 onChange={(e) => setLastName(e.target.value)}
                 placeholder="Last name"
                 className="h-10 rounded-xl border border-[#DCE8E0] bg-white px-3 text-xs text-[#06301C] outline-none focus:border-[#0FA958] dark:border-white/10 dark:bg-[#0B1B12] dark:text-white"
@@ -356,7 +399,7 @@ export default function CheckoutClient({
             </p>
           </div>
           <span className="rounded-full bg-[#E8F5E9] px-3 py-1 text-[11px] font-bold text-[#06301C]">
-            Instant QR
+            Ticket pass after payment verification
           </span>
         </div>
       </section>
@@ -367,36 +410,50 @@ export default function CheckoutClient({
           Pay for ticket
         </h2>
         <p className="mt-1 text-xs text-slate-500 dark:text-white/60">
-          Pay by Bank Transfer first or Card, then send your payment alert on the website.
+            Card payments are verified by Paystack. Bank transfers are reviewed by the event organizer.
         </p>
 
         {/* Payment Method Tabs */}
-        <div className="mt-4 grid grid-cols-2 gap-2 rounded-full bg-[#EEF5F0] p-1 dark:bg-white/5">
-          <button
-            type="button"
-            onClick={() => setTab("BANK_TRANSFER")}
-            className={`flex h-9 items-center justify-center gap-2 rounded-full text-xs font-bold transition ${
-              tab === "BANK_TRANSFER"
-                ? "bg-[#06301C] text-white"
-                : "text-slate-600 dark:text-white/70"
-            }`}
-          >
-            <Landmark size={14} />
-            Bank Transfer
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("CARD")}
-            className={`flex h-9 items-center justify-center gap-2 rounded-full text-xs font-bold transition ${
-              tab === "CARD"
-                ? "bg-[#06301C] text-white"
-                : "text-slate-600 dark:text-white/70"
-            }`}
-          >
-            <CreditCard size={14} />
-            Card Payment
-          </button>
+        <div
+          className={`mt-4 grid gap-2 rounded-full bg-[#EEF5F0] p-1 dark:bg-white/5 ${
+            bankTransferEnabled && cardPaymentEnabled ? "grid-cols-2" : "grid-cols-1"
+          }`}
+        >
+          {bankTransferEnabled && (
+            <button
+              type="button"
+              onClick={() => setTab("BANK_TRANSFER")}
+              className={`flex h-9 items-center justify-center gap-2 rounded-full text-xs font-bold transition ${
+                tab === "BANK_TRANSFER"
+                  ? "bg-[#06301C] text-white"
+                  : "text-slate-600 dark:text-white/70"
+              }`}
+            >
+              <Landmark size={14} />
+              Bank Transfer
+            </button>
+          )}
+          {cardPaymentEnabled && (
+            <button
+              type="button"
+              onClick={() => setTab("CARD")}
+              className={`flex h-9 items-center justify-center gap-2 rounded-full text-xs font-bold transition ${
+                tab === "CARD"
+                  ? "bg-[#06301C] text-white"
+                  : "text-slate-600 dark:text-white/70"
+              }`}
+            >
+              <CreditCard size={14} />
+              Card Payment
+            </button>
+          )}
         </div>
+
+        {!bankTransferEnabled && !cardPaymentEnabled && totalAmount > 0 && (
+          <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs font-medium text-amber-800">
+            Online payments are not configured for this event. Please contact the organizer.
+          </p>
+        )}
 
         {error && (
           <div
@@ -417,17 +474,28 @@ export default function CheckoutClient({
               </h3>
             </div>
             <p className="mt-1 text-xs text-slate-600 dark:text-white/70">
-              Present these QR pass codes at the gate for instant check-in.
+              Present these QR passes at the gate for check-in.
             </p>
             <div className="mt-4 space-y-2">
               {issuedTickets.map((ticket, index) => (
                 <div
                   key={ticket.id}
-                  className="flex items-center justify-between rounded-xl border border-[#DCE8E0] bg-white px-4 py-3 dark:border-white/10 dark:bg-[#0B1B12]"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[#DCE8E0] bg-white px-4 py-3 dark:border-white/10 dark:bg-[#0B1B12]"
                 >
-                  <div className="flex items-center gap-2">
-                    <QrCode size={16} className="text-[#0FA958]" />
-                    <span className="font-mono text-xs font-bold text-[#06301C] dark:text-white">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {ticketQrCodes[ticket.id] ? (
+                      <Image
+                        src={ticketQrCodes[ticket.id]}
+                        alt={`QR pass for ticket ${index + 1}`}
+                        width={64}
+                        height={64}
+                        unoptimized
+                        className="rounded bg-white p-1"
+                      />
+                    ) : (
+                      <QrCode size={16} className="shrink-0 text-[#0FA958]" />
+                    )}
+                    <span className="break-all font-mono text-xs font-bold text-[#06301C] dark:text-white">
                       {ticket.code}
                     </span>
                   </div>
@@ -438,66 +506,92 @@ export default function CheckoutClient({
               ))}
             </div>
           </div>
-        ) : tab === "BANK_TRANSFER" ? (
+        ) : transferRequested ? (
+          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+            <p className="font-extrabold">Transfer submitted for organizer review</p>
+            <p className="mt-2 text-xs leading-5">
+              Your ticket is not issued yet. The organizer must confirm that the money arrived in their bank account.
+            </p>
+            <p className="mt-3 break-all font-mono text-xs">Reference: {activeReference}</p>
+          </div>
+        ) : tab === "BANK_TRANSFER" && bankTransferEnabled ? (
           <div className="mt-4 space-y-3">
-            <div className="rounded-2xl bg-[#06301C] p-5 text-white">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-white/75">
-                  Transfer exact amount
-                </span>
-                <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
-                  Expires in {mins}:{secs}
-                </span>
+            {!bankDetails ? (
+              <div className="rounded-2xl border border-[#DCE8E0] bg-[#F7FAF8] p-5 text-center dark:border-white/10 dark:bg-white/5">
+                <p className="text-xs text-slate-600 dark:text-white/70">
+                  Request transfer instructions for {formatNaira(totalAmount)}. The organizer reviews transfers before tickets are issued.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleStartBankTransfer}
+                  disabled={loading || !selectedTier}
+                  className="mt-4 inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#06301C] text-xs font-extrabold text-white disabled:opacity-60"
+                >
+                  {loading ? <LoaderCircle size={15} className="animate-spin" /> : <Landmark size={15} />}
+                  Get transfer instructions
+                </button>
               </div>
-
-              <p className="mt-2 text-3xl font-extrabold tracking-tight">
-                {formatNaira(totalAmount)}
-              </p>
-
-              <div className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-                <div>
-                  <p className="text-[10px] text-white/60">Bank Name</p>
-                  <p className="font-bold">Providus Bank (Spotpass)</p>
-                </div>
-                <div>
-                  <p className="text-[10px] text-white/60">Account Name</p>
-                  <p className="font-bold">Spotpass / {event.organizerName}</p>
-                </div>
-              </div>
-
-              <div className="mt-4 flex items-center justify-between rounded-xl bg-white/10 px-4 py-3">
-                <div>
-                  <p className="text-[10px] text-white/60">Account Number</p>
-                  <p className="font-mono text-base font-extrabold tracking-wider">
-                    9901847261
+            ) : (
+              <>
+                <div className="rounded-2xl bg-[#06301C] p-5 text-white">
+                  <p className="text-[11px] font-medium text-white/75">Transfer exact amount</p>
+                  <p className="mt-2 text-3xl font-extrabold tracking-tight">{formatNaira(totalAmount)}</p>
+                  <div className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                    <div>
+                      <p className="text-[10px] text-white/60">Bank Name</p>
+                      <p className="font-bold">{bankDetails.bankName}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-white/60">Account Name</p>
+                      <p className="font-bold">{bankDetails.accountName}</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 flex items-center justify-between rounded-xl bg-white/10 px-4 py-3">
+                    <div>
+                      <p className="text-[10px] text-white/60">Account Number</p>
+                      <p className="font-mono text-base font-extrabold tracking-wider">{bankDetails.accountNumber}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyAccount}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#06301C]"
+                    >
+                      {copied ? <Check size={13} /> : <Copy size={13} />}
+                      {copied ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                  <p className="mt-3 break-all text-[11px] text-white/75">
+                    Use this transfer reference: <span className="font-mono font-bold">{activeReference}</span>
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={handleCopyAccount}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#06301C]"
+                  onClick={handleBankTransferAlert}
+                  disabled={loading}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#06301C] text-xs font-extrabold text-white transition hover:bg-[#0A4429] disabled:opacity-60"
                 >
-                  {copied ? <Check size={13} /> : <Copy size={13} />}
-                  {copied ? "Copied" : "Copy"}
+                  {loading ? <LoaderCircle size={15} className="animate-spin" /> : <BellRing size={15} />}
+                  I&apos;ve sent the transfer
                 </button>
-              </div>
-            </div>
-
+              </>
+            )}
+          </div>
+        ) : totalAmount === 0 ? (
+          <div className="mt-4 rounded-2xl border border-[#E6EFE9] bg-[#F7FAF8] p-5 text-center dark:border-white/10 dark:bg-white/5">
+            <p className="text-xs text-slate-600 dark:text-white/75">
+              This ticket is free. Claim it to receive your QR pass.
+            </p>
             <button
               type="button"
-              onClick={handleBankTransferAlert}
+              onClick={handlePaystackCard}
               disabled={loading || !selectedTier}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#06301C] text-xs font-extrabold text-white transition hover:bg-[#0A4429] disabled:opacity-60"
+              className="mt-4 inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#06301C] text-xs font-extrabold text-white transition hover:bg-[#0A4429] disabled:opacity-60"
             >
-              {loading ? (
-                <LoaderCircle size={15} className="animate-spin" />
-              ) : (
-                <BellRing size={15} />
-              )}
-              I&apos;ve Sent Transfer · Send Payment Alert
+              {loading ? <LoaderCircle size={15} className="animate-spin" /> : <Ticket size={15} />}
+              Claim free ticket
             </button>
           </div>
-        ) : (
+        ) : cardPaymentEnabled ? (
           <div className="mt-4 rounded-2xl border border-[#E6EFE9] bg-[#F7FAF8] p-5 text-center dark:border-white/10 dark:bg-white/5">
             <p className="text-xs text-slate-600 dark:text-white/75">
               Pay securely with Visa, Mastercard, Verve, or USSD via Paystack.
@@ -516,42 +610,8 @@ export default function CheckoutClient({
               Pay {formatNaira(totalAmount)} with Paystack
             </button>
           </div>
-        )}
+        ) : null}
 
-        {/* Website payment alerts live list */}
-        <div className="mt-5 rounded-2xl bg-[#F3FAF5] p-4 dark:bg-white/5">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-bold text-[#06301C] dark:text-white">
-              Website payment alerts
-            </p>
-            <span className="text-[10px] font-semibold text-[#0FA958]">
-              Live to host
-            </span>
-          </div>
-
-          {alerts.length === 0 ? (
-            <p className="mt-2 text-[11px] text-slate-500 dark:text-white/60">
-              No confirmed payments yet. New transfers and card payments will appear here in real time.
-            </p>
-          ) : (
-            <ul className="mt-2.5 space-y-2">
-              {alerts.map((alert) => (
-                <li
-                  key={alert.id}
-                  className="flex items-center justify-between text-xs"
-                >
-                  <span className="truncate text-slate-600 dark:text-white/80">
-                    {alert.attendeeName} · {formatNaira(alert.amount)} ·{" "}
-                    {alert.paymentMethod === "BANK_TRANSFER" ? "Bank Transfer" : "Card"}
-                  </span>
-                  <span className="shrink-0 rounded-full bg-[#E8F5E9] px-2 py-0.5 text-[10px] font-bold text-[#06301C]">
-                    Paid
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
       </section>
     </div>
   );

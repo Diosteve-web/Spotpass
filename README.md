@@ -24,11 +24,15 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 The organizer event studio supports Geoapify location search, Cloudinary event-cover uploads, and free, paid, or mixed ticket tiers. Set `GEOAPIFY_API_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in the server environment. `GEOAPIFY_BOUNDS` can optionally override the default Nigeria search rectangle as `minLongitude,minLatitude,maxLongitude,maxLatitude`.
 
-The authenticated AI chat endpoint uses Groq by default and falls back to Cloudflare Workers AI. Configure `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN` (grant the token Workers AI Read permission); the OpenAI primary option accepts `OPENAI_API_KEY` or `OPENAI_AI`. Optional model overrides are `GROQ_MODEL`, `OPENAI_MODEL`, and `CLOUDFLARE_AI_MODEL`. The default Cloudflare model is `@cf/meta/llama-3.1-8b-instruct`. These variables must remain server-side and must not use a `NEXT_PUBLIC_` prefix.
+The authenticated AI endpoints use Groq by default and fall back to Cloudflare Workers AI. Set `AI_PROVIDER="openai"` to choose OpenAI as the primary provider; its key can be `OPENAI_API_KEY` or `OPENAI_AI`. Configure `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN` (grant the token Workers AI Read permission) for the default path. Optional model overrides are `GROQ_MODEL`, `OPENAI_MODEL`, and `CLOUDFLARE_AI_MODEL`. The default Cloudflare model is `@cf/meta/llama-3.1-8b-instruct`. These variables must remain server-side and must not use a `NEXT_PUBLIC_` prefix.
+
+Bank transfers are manual. Set `BANK_TRANSFER_BANK_NAME`, `BANK_TRANSFER_ACCOUNT_NAME`, and a verified 10-digit `BANK_TRANSFER_ACCOUNT_NUMBER`. Attendees submit a transfer request; the event organizer must check their bank account and approve it from **Review transfers** before tickets are issued. Payout requests are also stored as pending for manual processing; no automatic bank payout provider is configured.
+
+Organizers can check tickets in at `/scan`. The page supports camera scanning and manual ticket codes. The verification endpoint only accepts the organizer of the ticket's event and marks each ticket used once.
 
 Geoapify's authenticated `/api/venues/search-places` endpoint powers location autocomplete. `/api/venues/confirm-place` asks the AI router to choose an index from Geoapify candidates; it returns the original Geoapify place unchanged and requires the organizer to confirm it. Set the same server environment variables in Vercel under **Project Settings → Environment Variables** for each deployment environment, then redeploy.
 
-The event studio schema changes are in `prisma/migrations/20261213210000_add_event_venue_cover_ticket_fields`. Review and apply the migration to the target database with `npx prisma migrate deploy` before publishing events with the new fields. No database migration is applied automatically by the app.
+Apply all reviewed migrations to the target database with `npx prisma migrate deploy` before deploying. This includes the event studio schema changes and `20261222000000_add_api_rate_limits`, which is used by persistent API rate limits. No database migration is applied automatically by the app.
 
 ## Vercel deployment
 

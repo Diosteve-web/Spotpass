@@ -2,11 +2,10 @@ generator client {
   provider = "prisma-client-js"
 }
 
+
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
-
 
 
 enum OrderStatus {
@@ -195,4 +194,10 @@ model Message {
 
   @@index([eventId, createdAt])
   @@index([senderId])
+}
+
+model ApiRateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime
 }

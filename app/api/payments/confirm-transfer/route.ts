@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { fulfillPaidOrder } from "@/lib/payments";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedAppUser } from "@/lib/server/app-user";
 
@@ -27,22 +26,52 @@ export async function POST(request: Request) {
 
   const existing = await prisma.order.findUnique({
     where: { reference },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, paymentMethod: true, status: true },
   });
 
   if (!existing || existing.userId !== user.id) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
 
-  // Confirm transfer, issue QR tickets, and broadcast live payment alert to organizer.
-  const order = await fulfillPaidOrder(reference);
-  if (!order) {
-    return NextResponse.json({ error: "Could not confirm transfer." }, { status: 500 });
+  if (existing.paymentMethod !== "BANK_TRANSFER") {
+    return NextResponse.json(
+      { error: "This order was not created for bank transfer." },
+      { status: 400 },
+    );
+  }
+
+  if (existing.status === "PAID") {
+    const tickets = await prisma.ticket.findMany({
+      where: { orderId: existing.id },
+      select: { id: true, code: true, status: true },
+    });
+    return NextResponse.json({ status: "PAID", tickets });
+  }
+
+  if (existing.status === "AWAITING_VERIFICATION") {
+    return NextResponse.json({ status: "AWAITING_VERIFICATION" });
+  }
+
+  if (existing.status !== "PENDING") {
+    return NextResponse.json(
+      { error: "This order cannot be submitted for transfer verification." },
+      { status: 409 },
+    );
+  }
+
+  const updated = await prisma.order.updateMany({
+    where: { id: existing.id, status: "PENDING" },
+    data: { status: "AWAITING_VERIFICATION" },
+  });
+  if (updated.count !== 1) {
+    return NextResponse.json(
+      { error: "Order status changed. Refresh and check your ticket." },
+      { status: 409 },
+    );
   }
 
   return NextResponse.json({
-    confirmed: true,
+    status: "AWAITING_VERIFICATION",
     reference,
-    tickets: order.tickets,
   });
 }

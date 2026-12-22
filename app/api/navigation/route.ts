@@ -5,6 +5,7 @@ import {
   isGeoapifyCoordinateWithinBounds,
 } from "@/lib/geoapify";
 import { getAuthenticatedAppUser } from "@/lib/server/app-user";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 type GeoapifyRouteFeature = {
   geometry?: { coordinates?: unknown };
@@ -15,6 +16,14 @@ export async function GET(request: Request) {
   const user = await getAuthenticatedAppUser();
   if (!user) {
     return NextResponse.json({ error: "Sign in to request walking directions." }, { status: 401 });
+  }
+
+  const limit = await consumeRateLimit(`walking-route:${user.id}`, 20, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many route requests. Wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+    );
   }
 
   const params = new URL(request.url).searchParams;

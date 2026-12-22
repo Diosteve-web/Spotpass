@@ -21,10 +21,12 @@ export function useUserLocation(): UserLocationState {
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
-      setPermissionState("unsupported");
-      setError("Geolocation is not supported by this browser. Enter a start point manually.");
-      setLoading(false);
-      return;
+      const timer = window.setTimeout(() => {
+        setPermissionState("unsupported");
+        setError("Geolocation is not supported by this browser. Enter a start point manually.");
+        setLoading(false);
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
 
     let cancelled = false;

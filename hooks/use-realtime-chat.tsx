@@ -1,9 +1,7 @@
 'use client'
 
 import axios from 'axios'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-
-import { createClient } from '@/lib/supabase/client'
+import { useCallback, useEffect, useState } from 'react'
 
 interface UseRealtimeChatProps {
   /** An event ID or its `event-chat-<id>` Supabase channel name. */
@@ -31,9 +29,6 @@ export interface ChatMessage {
   role?: EventMessage['role']
 }
 
-const EVENT_CHAT_PREFIX = 'event-chat-'
-const EVENT_MESSAGE_TYPE = 'message'
-
 function toChatMessage(message: EventMessage): ChatMessage {
   return {
     id: message.id,
@@ -56,13 +51,9 @@ function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]) {
 }
 
 export function useRealtimeChat({ roomName }: UseRealtimeChatProps) {
-  const supabase = useMemo(() => createClient(), [])
-  const eventId = roomName.startsWith(EVENT_CHAT_PREFIX)
-    ? roomName.slice(EVENT_CHAT_PREFIX.length)
+  const eventId = roomName.startsWith('event-chat-')
+    ? roomName.slice('event-chat-'.length)
     : roomName
-  const channelName = roomName.startsWith(EVENT_CHAT_PREFIX)
-    ? roomName
-    : `${EVENT_CHAT_PREFIX}${roomName}`
 
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [isConnected, setIsConnected] = useState(false)
@@ -72,48 +63,32 @@ export function useRealtimeChat({ roomName }: UseRealtimeChatProps) {
 
   useEffect(() => {
     let active = true
-    const channel = supabase
-      .channel(channelName)
-      .on('broadcast', { event: EVENT_MESSAGE_TYPE }, (payload) => {
-        const message = payload.payload as EventMessage | undefined
-        if (!message?.id || message.eventId !== eventId) return
-        setMessages((current) => mergeMessages(current, [toChatMessage(message)]))
-      })
-      .subscribe((status) => {
+    const refreshMessages = async () => {
+      try {
+        const { data } = await axios.get<{ messages: EventMessage[] }>(
+          '/api/chat/message',
+          { params: { eventId } }
+        )
         if (!active) return
-        setIsConnected(status === 'SUBSCRIBED')
-
-        if (status === 'SUBSCRIBED') {
-          setConnectionStatus('live')
-          // Restore messages that may have arrived while this client was offline.
-          void axios
-            .get<{ messages: EventMessage[] }>('/api/chat/message', {
-              params: { eventId },
-            })
-            .then(({ data }) => {
-              if (active) {
-                setMessages((current) =>
-                  mergeMessages(current, data.messages.map(toChatMessage))
-                )
-              }
-            })
-            .catch(() => {
-              // Keep the messages already on screen if history cannot refresh.
-            })
-        } else if (
-          status === 'CHANNEL_ERROR' ||
-          status === 'TIMED_OUT' ||
-          status === 'CLOSED'
-        ) {
-          setConnectionStatus('reconnecting')
-        }
-      })
+        setMessages((current) =>
+          mergeMessages(current, data.messages.map(toChatMessage))
+        )
+        setIsConnected(true)
+        setConnectionStatus('live')
+      } catch {
+        if (!active) return
+        setIsConnected(false)
+        setConnectionStatus('reconnecting')
+      }
+    }
+    void refreshMessages()
+    const timer = window.setInterval(() => void refreshMessages(), 5_000)
 
     return () => {
       active = false
-      void supabase.removeChannel(channel)
+      window.clearInterval(timer)
     }
-  }, [channelName, eventId, supabase])
+  }, [eventId])
 
   const sendMessage = useCallback(
     async (content: string) => {

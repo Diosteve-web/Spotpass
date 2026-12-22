@@ -14,8 +14,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useEffect, useState, type FormEvent } from "react";
 import { getDisplayErrorMessage } from "@/lib/error-message";
 
 export type DashboardEventItem = {
@@ -33,6 +32,7 @@ export type DashboardAlertItem = {
   eventTitle: string;
   attendeeName: string;
   amount: number;
+  organizerNetAmount?: number;
   paymentMethod: "BANK_TRANSFER" | "CARD";
   status: string;
   createdAt: string;
@@ -63,7 +63,6 @@ export default function OrganizerDashboardClient({
   initialAlerts,
   stats,
 }: OrganizerDashboardClientProps) {
-  const supabase = useMemo(() => createClient(), []);
   const [tab, setTab] = useState<"EVENTS" | "PAYMENTS" | "INSIGHTS">("PAYMENTS");
   const [alerts, setAlerts] = useState<DashboardAlertItem[]>(initialAlerts);
   const [totalRevenue, setTotalRevenue] = useState(stats.totalRevenue);
@@ -82,29 +81,34 @@ export default function OrganizerDashboardClient({
   const currentEvent = events[0] ?? null;
 
   useEffect(() => {
-    const channel = supabase
-      .channel(`payment-alerts-${organizerId}`)
-      .on("broadcast", { event: "payment" }, (payload) => {
-        const incoming = payload.payload as
-          | (DashboardAlertItem & { quantity?: number })
-          | undefined;
-        if (!incoming?.id) return;
-
-        setAlerts((prev) => {
-          if (prev.some((a) => a.id === incoming.id)) return prev;
-          setTotalRevenue((r) => r + Number(incoming.amount || 0));
-          const qty = Number(incoming.quantity || 1);
-          setTicketsSold((t) => t + qty);
-          setAttendeesCount((a) => a + qty);
-          return [incoming, ...prev].slice(0, 12);
-        });
-      })
-      .subscribe();
+    let active = true;
+    const refresh = async () => {
+      try {
+        const { data } = await axios.get<{
+          totalRevenue: number;
+          ticketsSold: number;
+          attendeesCount: number;
+          totalWithdrawn: number;
+          alerts: DashboardAlertItem[];
+        }>("/api/organizer/dashboard/summary");
+        if (!active) return;
+        setAlerts(data.alerts);
+        setTotalRevenue(data.totalRevenue);
+        setTicketsSold(data.ticketsSold);
+        setAttendeesCount(data.attendeesCount);
+        setTotalWithdrawn(data.totalWithdrawn);
+      } catch {
+        // Keep the last authenticated dashboard values if a refresh fails.
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 15_000);
 
     return () => {
-      void supabase.removeChannel(channel);
+      active = false;
+      window.clearInterval(timer);
     };
-  }, [supabase, organizerId]);
+  }, [organizerId]);
 
   async function handleWithdraw(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -131,7 +135,7 @@ export default function OrganizerDashboardClient({
       setTotalWithdrawn((prev) => prev + data.payout.amount);
       setWithdrawAmount("");
       setWithdrawSuccess(
-        `Withdrawal of ${formatNaira(data.payout.amount)} to ${bankName} (${accountNumber}) processed!`,
+        `Withdrawal request for ${formatNaira(data.payout.amount)} to ${bankName} (${accountNumber}) was submitted for manual review.`,
       );
     } catch (err) {
       setWithdrawError(getDisplayErrorMessage(err, "Withdrawal failed."));
@@ -152,13 +156,21 @@ export default function OrganizerDashboardClient({
             My events
           </h1>
         </div>
-        <Link
-          href="/organizer/create"
-          className="inline-flex h-11 items-center justify-center gap-2 self-start rounded-full bg-[#06301C] px-5 text-sm font-bold text-white transition hover:bg-[#0A4429]"
-        >
-          <Plus size={16} />
-          Create event
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/organizer/dashboard/payments"
+            className="inline-flex h-11 items-center justify-center rounded-full border border-[#DCE8E0] bg-white px-4 text-sm font-bold text-[#06301C] transition hover:bg-[#EEF5F0] dark:border-white/10 dark:bg-white/5 dark:text-white"
+          >
+            Review transfers
+          </Link>
+          <Link
+            href="/organizer/create"
+            className="inline-flex h-11 items-center justify-center gap-2 self-start rounded-full bg-[#06301C] px-5 text-sm font-bold text-white transition hover:bg-[#0A4429]"
+          >
+            <Plus size={16} />
+            Create event
+          </Link>
+        </div>
       </div>
 
       {/* Top 4 Stat Cards */}
@@ -237,7 +249,7 @@ export default function OrganizerDashboardClient({
                 You haven&apos;t created any events yet.
               </p>
               <p className="mt-1 text-xs text-slate-500 dark:text-white/60">
-                Create your first event to start selling tickets and receiving live payment alerts.
+                Create your first event to start selling tickets and receiving payment updates.
               </p>
               <Link
                 href="/organizer/create"
@@ -331,7 +343,7 @@ export default function OrganizerDashboardClient({
             <div className="rounded-2xl bg-[#F7FAF8] p-4 dark:bg-white/5">
               <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
                 <Wallet size={14} className="text-[#0FA958]" />
-                Total Withdrawn
+                Paid / Pending Payouts
               </p>
               <p className="mt-2 text-xl font-extrabold text-[#06301C] dark:text-white">
                 {formatNaira(totalWithdrawn)}
@@ -384,7 +396,7 @@ export default function OrganizerDashboardClient({
                   <p className="font-bold">{formatNaira(totalRevenue)}</p>
                 </div>
                 <div>
-                  <p className="text-white/60">Withdrawn</p>
+                  <p className="text-white/60">Reserved / Paid</p>
                   <p className="font-bold">{formatNaira(totalWithdrawn)}</p>
                 </div>
               </div>
@@ -395,17 +407,17 @@ export default function OrganizerDashboardClient({
               <div className="flex items-center justify-between">
                 <h2 className="flex items-center gap-2 text-sm font-extrabold text-[#06301C] dark:text-white">
                   <BellRing size={15} className="text-[#0FA958]" />
-                  Website payment alerts
+                  Recent payments
                 </h2>
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#E8F5E9] px-2.5 py-0.5 text-[10px] font-bold text-[#06301C]">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#0FA958]" />
-                  Live WebSocket
+                  Auto-refreshing
                 </span>
               </div>
 
               {alerts.length === 0 ? (
                 <p className="mt-3 rounded-2xl bg-[#F7FAF8] p-4 text-xs text-slate-500 dark:bg-white/5 dark:text-white/60">
-                  Waiting for ticket payments. Transfers and Paystack card payments will pop in here live.
+                  Waiting for ticket payments. This list refreshes securely every 15 seconds.
                 </p>
               ) : (
                 <ul className="mt-3 space-y-2.5">
@@ -502,7 +514,7 @@ export default function OrganizerDashboardClient({
                   </button>
                 </div>
                 <p className="mt-1.5 text-[11px] text-slate-400">
-                  Minimum withdrawal is ₦1,000. Instant NGN payout.
+                  Minimum withdrawal is ₦1,000. Requests wait for manual bank review.
                 </p>
               </div>
 

@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { fulfillPaidOrder } from "@/lib/payments";
+import { prisma } from "@/lib/prisma";
 
 export async function POST(request: Request) {
   const secret = process.env.PAYSTACK_SECRET_KEY;
@@ -19,11 +20,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid Paystack signature." }, { status: 401 });
   }
 
-  let payload: { event?: string; data?: { reference?: unknown } };
+  let payload: {
+    event?: string;
+    data?: {
+      reference?: unknown;
+      amount?: unknown;
+      currency?: unknown;
+    };
+  };
   try {
     payload = JSON.parse(rawBody) as {
       event?: string;
-      data?: { reference?: unknown };
+      data?: {
+        reference?: unknown;
+        amount?: unknown;
+        currency?: unknown;
+      };
     };
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
@@ -35,6 +47,19 @@ export async function POST(request: Request) {
     payload.data.reference.length > 0
   ) {
     try {
+      const order = await prisma.order.findUnique({
+        where: { reference: payload.data.reference },
+        select: { total: true, paymentMethod: true },
+      });
+      if (
+        !order ||
+        order.paymentMethod !== "CARD" ||
+        payload.data.currency !== "NGN" ||
+        payload.data.amount !== Math.round(Number(order.total) * 100)
+      ) {
+        console.error("Paystack webhook did not match an eligible order.");
+        return NextResponse.json({ error: "Payment does not match an order." }, { status: 400 });
+      }
       await fulfillPaidOrder(payload.data.reference);
     } catch (error) {
       console.error("Paystack webhook fulfillment failed.", error);

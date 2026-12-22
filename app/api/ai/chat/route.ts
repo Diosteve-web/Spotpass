@@ -1,12 +1,21 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import { NextResponse } from "next/server";
 import { AiUnavailableError, askAI } from "@/lib/aiRouter";
+import { consumeRateLimit } from "@/lib/rate-limit";
 import { getAuthenticatedAppUser } from "@/lib/server/app-user";
 
 export async function POST(request: Request) {
   const user = await getAuthenticatedAppUser();
   if (!user) {
     return NextResponse.json({ error: "Sign in to use the AI assistant." }, { status: 401 });
+  }
+
+  const limit = await consumeRateLimit(`ai-chat:${user.id}`, 15, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many AI requests. Wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+    );
   }
 
   let body: unknown;

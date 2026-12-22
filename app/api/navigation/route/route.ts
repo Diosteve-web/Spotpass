@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getRouteWithFallback } from "@/lib/maps/map.service";
+import { consumeRateLimit } from "@/lib/rate-limit";
+import { getAuthenticatedSupabaseUser } from "@/lib/server/supabase-auth";
 
 export { GET } from "@/app/api/navigation/route";
 
@@ -23,6 +25,19 @@ function isValidCoord(lat: unknown, lng: unknown): lat is number {
 }
 
 export async function POST(req: Request) {
+  const user = await getAuthenticatedSupabaseUser();
+  if (!user) {
+    return NextResponse.json({ error: "Sign in to request directions." }, { status: 401 });
+  }
+
+  const limit = await consumeRateLimit(`navigation-route:${user.id}`, 20, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many route requests. Wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+    );
+  }
+
   let body: RouteRequestBody;
   try {
     body = (await req.json()) as RouteRequestBody;

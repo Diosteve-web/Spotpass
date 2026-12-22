@@ -7,6 +7,7 @@ import {
   isGeoapifyCoordinateWithinBounds,
 } from "@/lib/geoapify";
 import { prisma } from "@/lib/prisma";
+import { consumeRateLimit } from "@/lib/rate-limit";
 import { getAuthenticatedAppUser } from "@/lib/server/app-user";
 
 type DirectionsBody = {
@@ -22,6 +23,14 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "Sign in to get AI directions." },
       { status: 401 },
+    );
+  }
+
+  const limit = await consumeRateLimit(`ai-directions:${user.id}`, 12, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many direction requests. Wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
     );
   }
 
@@ -47,6 +56,9 @@ export async function POST(request: Request) {
     where: { id: eventId },
     select: {
       id: true,
+      organizerId: true,
+      isPublic: true,
+      status: true,
       title: true,
       location: true,
       locationType: true,
@@ -56,7 +68,10 @@ export async function POST(request: Request) {
     },
   });
 
-  if (!event) {
+  if (!event || event.status !== "PUBLISHED") {
+    return NextResponse.json({ error: "Event not found." }, { status: 404 });
+  }
+  if (!event.isPublic && event.organizerId !== user.id) {
     return NextResponse.json({ error: "Event not found." }, { status: 404 });
   }
 

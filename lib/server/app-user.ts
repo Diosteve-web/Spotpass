@@ -63,3 +63,7 @@ export async function getAuthenticatedAppUser() {
 export function canManageEvents(role: string) {
   return role === "STUDENT" || role === "ORGANIZER" || role === "ADMIN";
 }
+
+export function canViewEvent(isPublic: boolean, organizerId: string, userId?: string) {
+  return isPublic || (Boolean(userId) && organizerId === userId);
+}

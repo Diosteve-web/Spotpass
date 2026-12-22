@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ArrowLeft, MessageCircle } from "lucide-react";
 import EventDirectionsPageClient from "@/components/EventDirectionsPageClient";
 import Navbar from "@/components/Navbar";
 import { prisma } from "@/lib/prisma";
+import { getAuthenticatedAppUser } from "@/lib/server/app-user";
 
 function DirectionsLoading() {
   return (
@@ -50,13 +51,17 @@ async function EventDirectionsContent({
 }) {
   await connection();
   const { id } = await params;
+  const user = await getAuthenticatedAppUser();
+  if (!user) redirect(`/login?next=${encodeURIComponent(`/events/${id}/directions`)}`);
 
   let event;
   try {
     event = await prisma.event.findUnique({
-      where: { id },
+      where: { id, status: "PUBLISHED" },
       select: {
         id: true,
+        organizerId: true,
+        isPublic: true,
         title: true,
         venueName: true,
         address: true,
@@ -85,6 +90,7 @@ async function EventDirectionsContent({
   if (!event) {
     notFound();
   }
+  if (!event.isPublic && event.organizerId !== user.id) notFound();
 
   return (
     <>

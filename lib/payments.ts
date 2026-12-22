@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
-import { broadcastRealtime } from "@/lib/realtime";
 
 export function calculateServiceFee(subtotal: number, payer: "BUYER" | "ORGANIZER") {
   if (subtotal <= 0 || payer === "ORGANIZER") return 0;
@@ -50,6 +49,10 @@ export async function fulfillPaidOrder(reference: string) {
       return { order, alreadyFulfilled: true, tierName: null as string | null };
     }
 
+    if (order.status !== "PENDING" && order.status !== "AWAITING_VERIFICATION") {
+      throw new Error("Order is not eligible for payment fulfillment.");
+    }
+
     const tierId = order.tierId;
     if (!tierId) {
       throw new Error("Order is missing ticket tier.");
@@ -64,16 +67,25 @@ export async function fulfillPaidOrder(reference: string) {
       throw new Error("Ticket tier not found.");
     }
 
-    const qty = Math.max(1, order.quantity);
+    const qty = order.quantity;
+    if (!Number.isInteger(qty) || qty < 1) {
+      throw new Error("Order has an invalid ticket quantity.");
+    }
+
+    const tierUpdate = await tx.ticketTier.updateMany({
+      where: {
+        id: tier.id,
+        sold: { lte: tier.quantity - qty },
+      },
+      data: { sold: { increment: qty } },
+    });
+    if (tierUpdate.count !== 1) {
+      throw new Error("Ticket tier sold out before payment could be fulfilled.");
+    }
 
     await tx.order.update({
       where: { id: order.id },
       data: { status: "PAID" },
-    });
-
-    await tx.ticketTier.update({
-      where: { id: tier.id },
-      data: { sold: { increment: qty } },
     });
 
     const createdTickets = [];
@@ -103,35 +115,6 @@ export async function fulfillPaidOrder(reference: string) {
     return result?.order ?? null;
   }
 
-  const { order, tierName } = result;
-  const alertPayload = {
-    id: order.id,
-    reference: order.reference,
-    eventId: order.eventId,
-    eventTitle: order.event.title,
-    attendeeName: order.attendeeName || "Guest",
-    attendeeEmail: order.attendeeEmail || "",
-    amount: Number(order.total),
-    paymentMethod: order.paymentMethod,
-    status: "PAID",
-    tierName: tierName || "Ticket",
-    quantity: order.quantity,
-    createdAt: new Date().toISOString(),
-  };
-
-  await Promise.all([
-    broadcastRealtime(`payment-alerts-${order.event.organizerId}`, "payment", alertPayload),
-    broadcastRealtime(`payment-alerts-event-${order.eventId}`, "payment", alertPayload),
-    broadcastRealtime(`event-chat-${order.eventId}`, "message", {
-      id: `sys-${order.id}`,
-      eventId: order.eventId,
-      senderId: order.userId,
-      senderName: order.attendeeName || "Guest",
-      role: "SYSTEM",
-      content: `${order.attendeeName || "Someone"} just got ${tierName || "a ticket"}`,
-      createdAt: new Date().toISOString(),
-    }),
-  ]);
-
+  const { order } = result;
   return order;
 }

@@ -54,26 +54,15 @@ async function CheckoutContent({
   try {
     currentUser = await getAuthenticatedAppUser();
     event = await prisma.event.findUnique({
-      where: { id },
+      where: { id, status: "PUBLISHED" },
       include: {
         organizer: { select: { name: true } },
         ticketTiers: { orderBy: { price: "asc" } },
-        orders: {
-          where: { status: "PAID" },
-          orderBy: { createdAt: "desc" },
-          take: 5,
-          select: {
-            id: true,
-            reference: true,
-            attendeeName: true,
-            total: true,
-            paymentMethod: true,
-            status: true,
-            createdAt: true,
-          },
-        },
       },
     });
+    if (event && !event.isPublic && currentUser?.id !== event.organizerId) {
+      event = null;
+    }
   } catch (error) {
     console.error("Checkout could not be loaded.", error);
     return (
@@ -101,6 +90,11 @@ async function CheckoutContent({
     month: "short",
     timeZone: "Africa/Lagos",
   }).format(event.startsAt);
+  const bankTransferEnabled = Boolean(
+    process.env.BANK_TRANSFER_BANK_NAME?.trim() &&
+      process.env.BANK_TRANSFER_ACCOUNT_NAME?.trim() &&
+      /^\d{10}$/.test(process.env.BANK_TRANSFER_ACCOUNT_NUMBER?.trim() ?? ""),
+  );
 
   return (
     <>
@@ -168,15 +162,8 @@ async function CheckoutContent({
         initialTierId={query.tierId}
         initialQty={query.qty ? Number(query.qty) || 1 : 1}
         initialReference={query.reference}
-        initialAlerts={event.orders.map((o) => ({
-          id: o.id,
-          reference: o.reference,
-          attendeeName: o.attendeeName || "Guest",
-          amount: Number(o.total),
-          paymentMethod: o.paymentMethod,
-          status: o.status,
-          createdAt: o.createdAt.toISOString(),
-        }))}
+        bankTransferEnabled={bankTransferEnabled}
+        cardPaymentEnabled={Boolean(process.env.PAYSTACK_SECRET_KEY)}
         userEmail={currentUser?.email ?? ""}
         userName={currentUser?.name ?? ""}
       />

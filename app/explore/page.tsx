@@ -139,6 +139,7 @@ async function findUpcomingEventsWithRetry() {
     prisma.event.findMany({
       where: {
         isPublic: true,
+        status: "PUBLISHED",
         OR: [{ endsAt: { gte: new Date() } }, { startsAt: { gte: cutoff } }],
       },
       orderBy: { startsAt: "asc" },

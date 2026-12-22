@@ -6,12 +6,13 @@ import {
   getGeoapifyRequestErrorMessage,
   searchGeoapifyPlaces,
 } from "@/lib/geoapify";
+import { consumeRateLimit } from "@/lib/rate-limit";
 import { getAuthenticatedSupabaseUser } from "@/lib/server/supabase-auth";
 
 export async function POST(request: Request) {
-  let isSignedIn: boolean;
+  let user: Awaited<ReturnType<typeof getAuthenticatedSupabaseUser>>;
   try {
-    isSignedIn = Boolean(await getAuthenticatedSupabaseUser());
+    user = await getAuthenticatedSupabaseUser();
   } catch (error) {
     console.error("Place matching authentication check failed.", {
       errorName: error instanceof Error ? error.name : "UnknownError",
@@ -22,8 +23,16 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!isSignedIn) {
+  if (!user) {
     return NextResponse.json({ error: "Sign in to match an event location." }, { status: 401 });
+  }
+
+  const limit = await consumeRateLimit(`venue-confirm:${user.id}`, 10, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many AI place matches. Wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+    );
   }
 
   let body: unknown;

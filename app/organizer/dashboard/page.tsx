@@ -79,7 +79,7 @@ async function OrganizerDashboardContent() {
           ticketTiers: { select: { sold: true } },
           orders: {
             where: { status: "PAID" },
-            select: { total: true },
+            select: { total: true, serviceFee: true },
           },
         },
       }),
@@ -121,7 +121,10 @@ async function OrganizerDashboardContent() {
   }
 
   const mappedEvents = events.map((ev) => {
-    const revenue = ev.orders.reduce((sum, o) => sum + Number(o.total), 0);
+    const revenue = ev.orders.reduce(
+      (sum, o) => sum + Number(o.total) - Number(o.serviceFee),
+      0,
+    );
     const ticketsSold = ev.ticketTiers.reduce((sum, t) => sum + t.sold, 0);
     return {
       id: ev.id,
@@ -146,6 +149,7 @@ async function OrganizerDashboardContent() {
         eventTitle: o.event.title,
         attendeeName: o.attendeeName || "Guest",
         amount: Number(o.total),
+        organizerNetAmount: Number(o.total) - Number(o.serviceFee),
         paymentMethod: o.paymentMethod,
         status: o.status,
         createdAt: o.createdAt.toISOString(),

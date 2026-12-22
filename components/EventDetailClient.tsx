@@ -16,8 +16,7 @@ import {
   UserRound,
   Wallet,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useEffect, useState, type FormEvent } from "react";
 import { getDisplayErrorMessage } from "@/lib/error-message";
 import type { MapPoint } from "@/components/MapLibreRouteMap";
 
@@ -67,6 +66,7 @@ export type EventDetailProps = {
     pricingBadge: string;
   };
   tiers: EventTierItem[];
+  canViewChat: boolean;
   initialMessages: ChatMessageItem[];
 };
 
@@ -100,9 +100,9 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number) {
 export default function EventDetailClient({
   event,
   tiers,
+  canViewChat,
   initialMessages,
 }: EventDetailProps) {
-  const supabase = useMemo(() => createClient(), []);
   const [selectedTierId, setSelectedTierId] = useState(tiers[0]?.id ?? "");
   const [quantity, setQuantity] = useState(1);
   const [messages, setMessages] = useState<ChatMessageItem[]>(initialMessages);
@@ -143,48 +143,33 @@ export default function EventDetailClient({
   }, []);
 
   useEffect(() => {
+    if (!canViewChat) return;
     let active = true;
-    const channel = supabase
-      .channel(`event-chat-${event.id}`)
-      .on("broadcast", { event: "message" }, (payload) => {
-        const incoming = payload.payload as ChatMessageItem | undefined;
-        if (!incoming?.id || incoming.eventId !== event.id) return;
+    const refreshMessages = async () => {
+      try {
+        const { data } = await axios.get<{ messages: ChatMessageItem[] }>(
+          "/api/chat/message",
+          { params: { eventId: event.id } },
+        );
+        if (!active) return;
         setMessages((prev) => {
           const uniqueMessages = new Map(prev.map((message) => [message.id, message]));
-          uniqueMessages.set(incoming.id, incoming);
+          for (const message of data.messages) uniqueMessages.set(message.id, message);
           return [...uniqueMessages.values()].sort((a, b) =>
             a.createdAt.localeCompare(b.createdAt),
           );
         });
-      })
-      .subscribe((status) => {
-        if (!active || status !== "SUBSCRIBED") return;
-        void axios
-          .get<{ messages: ChatMessageItem[] }>("/api/chat/message", {
-            params: { eventId: event.id },
-          })
-          .then(({ data }) => {
-            if (!active) return;
-            setMessages((prev) => {
-              const uniqueMessages = new Map(prev.map((message) => [message.id, message]));
-              for (const message of data.messages) {
-                uniqueMessages.set(message.id, message);
-              }
-              return [...uniqueMessages.values()].sort((a, b) =>
-                a.createdAt.localeCompare(b.createdAt),
-              );
-            });
-          })
-          .catch(() => {
-            // Keep the messages already on screen if history cannot refresh.
-          });
-      });
+      } catch {
+        // Keep messages already on screen when a refresh fails.
+      }
+    };
+    const timer = window.setInterval(() => void refreshMessages(), 5_000);
 
     return () => {
       active = false;
-      void supabase.removeChannel(channel);
+      window.clearInterval(timer);
     };
-  }, [supabase, event.id]);
+  }, [canViewChat, event.id]);
 
   function handleLocateMe() {
     if (!navigator.geolocation) return;
@@ -517,16 +502,26 @@ export default function EventDetailClient({
                 <span className="h-2.5 w-2.5 rounded-full bg-[#0FA958]" />
                 Event Live Chat
               </h2>
-              <Link
-                href={`/events/${event.id}/chat`}
-                className="text-xs font-bold text-[#0FA958] hover:underline"
-              >
-                Full screen
-              </Link>
+              {canViewChat ? (
+                <Link
+                  href={`/events/${event.id}/chat`}
+                  className="text-xs font-bold text-[#0FA958] hover:underline"
+                >
+                  Full screen
+                </Link>
+              ) : (
+                <span className="text-[11px] font-semibold text-slate-500">
+                  Ticket holders only
+                </span>
+              )}
             </div>
 
             <div className="my-4 flex-1 space-y-3 overflow-y-auto max-h-[380px] pr-1">
-              {messages.length === 0 ? (
+              {!canViewChat ? (
+                <div className="rounded-2xl bg-[#F7FAF8] p-4 text-center text-xs text-slate-500 dark:bg-white/5 dark:text-white/60">
+                  Buy a ticket to view and join the attendee chat.
+                </div>
+              ) : messages.length === 0 ? (
                 <div className="rounded-2xl bg-[#F7FAF8] p-4 text-center text-xs text-slate-500 dark:bg-white/5 dark:text-white/60">
                   No messages in the last 24 hours. Say hello to attendees!
                 </div>
@@ -572,11 +567,11 @@ export default function EventDetailClient({
               )}
             </div>
 
-            {chatError && (
+            {canViewChat && chatError && (
               <p className="mb-2 text-xs font-medium text-red-600">{chatError}</p>
             )}
 
-            <form onSubmit={handleSendChat} className="flex items-center gap-2">
+            {canViewChat && <form onSubmit={handleSendChat} className="flex items-center gap-2">
               <input
                 type="text"
                 value={chatInput}
@@ -593,7 +588,7 @@ export default function EventDetailClient({
               >
                 <Send size={14} />
               </button>
-            </form>
+            </form>}
           </section>
         </aside>
       </div>
