@@ -15,8 +15,7 @@ export function generateOrderReference() {
 }
 
 /**
- * Idempotently marks an order PAID, increments tier sold count, issues Ticket QR
- * codes, and broadcasts live payment + chat alerts to organizer & event channels.
+ * Idempotently marks an order PAID, increments tier sold count, and issues ticket codes.
  */
 export async function fulfillPaidOrder(reference: string) {
   const result = await prisma.$transaction(async (tx) => {

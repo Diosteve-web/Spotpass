@@ -196,14 +196,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Payment provider is unavailable." }, { status: 503 });
   }
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin;
+  const appUrl =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+    new URL(request.url).origin;
 
   try {
     const appOrigin = new URL(appUrl).origin;
-    const callbackUrl = new URL(
-      `/events/${encodeURIComponent(eventId)}/checkout?reference=${encodeURIComponent(reference)}`,
-      appOrigin,
-    ).toString();
+    const callback = new URL("/payment/callback", appOrigin);
+    callback.searchParams.set("reference", reference);
+    callback.searchParams.set("eventId", eventId);
     const paystackRes = await axios.post<{
       status: boolean;
       data?: { authorization_url: string; access_code: string; reference: string };
@@ -213,7 +215,7 @@ export async function POST(request: Request) {
         email,
         amount: Math.round(totalAmount * 100),
         reference,
-        callback_url: callbackUrl,
+        callback_url: callback.toString(),
         metadata: {
           orderId: order.id,
           eventId,
@@ -231,7 +233,11 @@ export async function POST(request: Request) {
       },
     );
 
-    if (!paystackRes.data.status || !paystackRes.data.data?.authorization_url) {
+    if (
+      !paystackRes.data.status ||
+      !paystackRes.data.data?.authorization_url ||
+      paystackRes.data.data.reference !== reference
+    ) {
       await prisma.order.updateMany({
         where: { id: order.id, status: "PENDING" },
         data: { status: "FAILED" },

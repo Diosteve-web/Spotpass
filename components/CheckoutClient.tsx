@@ -121,7 +121,7 @@ export default function CheckoutClient({
     let cancelled = false;
     axios
       .get<{ status: string; tickets: IssuedTicket[] }>(
-        `/api/payments/verify?reference=${encodeURIComponent(initialReference)}`,
+        `/api/paystack/verify?reference=${encodeURIComponent(initialReference)}`,
       )
       .then(({ data }) => {
         if (!cancelled && data.status === "PAID") {
@@ -150,7 +150,7 @@ export default function CheckoutClient({
         const { data } = await axios.get<{
           status: string;
           tickets: IssuedTicket[];
-        }>(`/api/payments/verify?reference=${encodeURIComponent(activeReference)}`);
+        }>(`/api/paystack/verify?reference=${encodeURIComponent(activeReference)}`);
         if (!cancelled && data.status === "PAID") setIssuedTickets(data.tickets);
       } catch {
         // Keep the pending state visible; the organizer can still complete review.
@@ -239,7 +239,7 @@ export default function CheckoutClient({
         free?: boolean;
         tickets?: IssuedTicket[];
         authorization_url?: string;
-      }>("/api/payments/initialize", {
+      }>("/api/paystack/initialize", {
         eventId: event.id,
         tierId: selectedTier.id,
         quantity,
