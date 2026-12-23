@@ -410,7 +410,7 @@ export default function CheckoutClient({
           Pay for ticket
         </h2>
         <p className="mt-1 text-xs text-slate-500 dark:text-white/60">
-            Card payments are verified by Paystack. Bank transfers are reviewed by the event organizer.
+          Card payments are verified automatically. Bank transfers are reviewed by the event organizer.
         </p>
 
         {/* Payment Method Tabs */}
@@ -594,7 +594,7 @@ export default function CheckoutClient({
         ) : cardPaymentEnabled ? (
           <div className="mt-4 rounded-2xl border border-[#E6EFE9] bg-[#F7FAF8] p-5 text-center dark:border-white/10 dark:bg-white/5">
             <p className="text-xs text-slate-600 dark:text-white/75">
-              Pay securely with Visa, Mastercard, Verve, or USSD via Paystack.
+              Pay securely with Visa, Mastercard, Verve, or USSD.
             </p>
             <button
               type="button"
@@ -607,7 +607,7 @@ export default function CheckoutClient({
               ) : (
                 <CreditCard size={15} />
               )}
-              Pay {formatNaira(totalAmount)} with Paystack
+              Pay {formatNaira(totalAmount)}
             </button>
           </div>
         ) : null}

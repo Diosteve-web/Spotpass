@@ -1,21 +1,28 @@
 "use client";
 
 import axios from "axios";
+import Image from "next/image";
 import Link from "next/link";
 import { CheckCircle2, CircleAlert, LoaderCircle, Ticket } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { getDisplayErrorMessage } from "@/lib/error-message";
+import { generateTicketQrDataUrl } from "@/lib/qrGenerator";
 
 type CallbackTicket = { id: string; code: string; status: string };
 type CallbackState = "checking" | "paid" | "pending" | "error";
 
 export default function PaystackCallbackClient() {
   const searchParams = useSearchParams();
-  const reference = searchParams.get("reference")?.trim() ?? "";
+  const reference =
+    searchParams.get("reference")?.trim() ||
+    searchParams.get("trxref")?.trim() ||
+    "";
   const eventId = searchParams.get("eventId")?.trim() ?? "";
   const [state, setState] = useState<CallbackState>("checking");
+  const [alreadyPaid, setAlreadyPaid] = useState(false);
   const [tickets, setTickets] = useState<CallbackTicket[]>([]);
+  const [ticketQrCodes, setTicketQrCodes] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
 
@@ -27,10 +34,12 @@ export default function PaystackCallbackClient() {
       try {
         const { data } = await axios.get<{
           status: string;
+          alreadyPaid?: boolean;
           tickets: CallbackTicket[];
         }>(`/api/paystack/verify?reference=${encodeURIComponent(reference)}`);
         if (!active) return;
         if (data.status === "PAID") {
+          setAlreadyPaid(Boolean(data.alreadyPaid));
           setTickets(data.tickets ?? []);
           setState("paid");
         } else {
@@ -56,6 +65,26 @@ export default function PaystackCallbackClient() {
     };
   }, [reference, attempt]);
 
+  useEffect(() => {
+    if (tickets.length === 0) return;
+    let active = true;
+    void Promise.all(
+      tickets.map(async (ticket) => [
+        ticket.id,
+        await generateTicketQrDataUrl(ticket.code),
+      ] as const),
+    )
+      .then((entries) => {
+        if (active) setTicketQrCodes(Object.fromEntries(entries));
+      })
+      .catch(() => {
+        // Keep ticket codes visible even if QR rendering fails.
+      });
+    return () => {
+      active = false;
+    };
+  }, [tickets]);
+
   const checkoutHref = eventId
     ? `/events/${encodeURIComponent(eventId)}/checkout?reference=${encodeURIComponent(reference)}`
     : "/my-events";
@@ -78,9 +107,13 @@ export default function PaystackCallbackClient() {
         <>
           <div className="text-center">
             <CheckCircle2 className="mx-auto text-[#0FA958]" size={36} />
-            <h1 className="mt-4 text-xl font-extrabold">Payment confirmed</h1>
+            <h1 className="mt-4 text-xl font-extrabold">
+              {alreadyPaid ? "Payment already confirmed" : "Payment confirmed"}
+            </h1>
             <p className="mt-2 text-sm text-slate-500 dark:text-white/60">
-              Your payment was verified and your ticket{tickets.length === 1 ? " is" : "s are"} ready.
+              {alreadyPaid
+                ? "This transaction was already verified and confirmed. Your ticket passes are ready below."
+                : `Your payment was verified and your ticket${tickets.length === 1 ? " is" : "s are"} ready.`}
             </p>
           </div>
           {tickets.length > 0 && (
@@ -91,7 +124,18 @@ export default function PaystackCallbackClient() {
                   className="flex items-center justify-between gap-3 rounded-2xl bg-[#F3FAF5] px-4 py-3 dark:bg-white/5"
                 >
                   <span className="flex items-center gap-2 text-xs font-bold">
-                    <Ticket size={15} className="text-[#0FA958]" />
+                    {ticketQrCodes[ticket.id] ? (
+                      <Image
+                        src={ticketQrCodes[ticket.id]}
+                        alt="Ticket QR pass"
+                        width={56}
+                        height={56}
+                        unoptimized
+                        className="rounded bg-white p-1"
+                      />
+                    ) : (
+                      <Ticket size={15} className="text-[#0FA958]" />
+                    )}
                     Ticket pass
                   </span>
                   <code className="text-xs font-bold">{ticket.code}</code>

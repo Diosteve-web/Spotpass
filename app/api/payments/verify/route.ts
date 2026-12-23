@@ -40,7 +40,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
   if (existing.status === "PAID") {
-    return NextResponse.json({ status: "PAID", tickets: existing.tickets });
+    return NextResponse.json({
+      status: "PAID",
+      alreadyPaid: true,
+      tickets: existing.tickets,
+    });
   }
   if (existing.paymentMethod !== "CARD") {
     return NextResponse.json({ status: existing.status, tickets: [] });
