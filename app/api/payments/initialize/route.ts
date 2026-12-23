@@ -202,7 +202,10 @@ export async function POST(request: Request) {
     new URL(request.url).origin;
 
   try {
-    const appOrigin = new URL(appUrl).origin;
+    const normalizedAppUrl = /^https?:\/\//i.test(appUrl)
+      ? appUrl
+      : `https://${appUrl}`;
+    const appOrigin = new URL(normalizedAppUrl).origin;
     const callback = new URL("/payment/callback", appOrigin);
     callback.searchParams.set("reference", reference);
     callback.searchParams.set("eventId", eventId);
