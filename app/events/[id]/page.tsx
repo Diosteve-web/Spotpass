@@ -10,10 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { getAuthenticatedAppUser } from "@/lib/server/app-user";
 
 function getPricingBadge(prices: number[]) {
-  if (prices.length === 0) return "Tickets soon";
-  if (prices.every((p) => p === 0)) return "Free";
-  if (prices.every((p) => p > 0)) return "Paid";
-  return "Free / Mixed";
+  return prices.some((price) => price > 0) ? "Paid" : "Tickets soon";
 }
 
 function EventDetailLoading() {
@@ -81,7 +78,7 @@ async function EventDetailContent({
       where: { id, status: "PUBLISHED" },
       include: {
         organizer: { select: { name: true } },
-        ticketTiers: { orderBy: { price: "asc" } },
+        ticketTiers: { where: { price: { gt: 0 } }, orderBy: { price: "asc" } },
         orders: {
           where: { status: "PAID" },
           select: {

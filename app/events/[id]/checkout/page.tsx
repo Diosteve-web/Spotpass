@@ -57,7 +57,7 @@ async function CheckoutContent({
       where: { id, status: "PUBLISHED" },
       include: {
         organizer: { select: { name: true } },
-        ticketTiers: { orderBy: { price: "asc" } },
+        ticketTiers: { where: { price: { gt: 0 } }, orderBy: { price: "asc" } },
       },
     });
     if (event && !event.isPublic && currentUser?.id !== event.organizerId) {
@@ -90,12 +90,6 @@ async function CheckoutContent({
     month: "short",
     timeZone: "Africa/Lagos",
   }).format(event.startsAt);
-  const bankTransferEnabled = Boolean(
-    process.env.BANK_TRANSFER_BANK_NAME?.trim() &&
-      process.env.BANK_TRANSFER_ACCOUNT_NAME?.trim() &&
-      /^\d{10}$/.test(process.env.BANK_TRANSFER_ACCOUNT_NUMBER?.trim() ?? ""),
-  );
-
   return (
     <>
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -114,7 +108,7 @@ async function CheckoutContent({
             Choose Ticket Type &amp; Pay
           </h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-white/60">
-            Pick your ticket preference and pay via Bank Transfer or Card.
+            Pick a paid ticket and choose a payment method in Paystack checkout.
           </p>
         </div>
 
@@ -162,8 +156,7 @@ async function CheckoutContent({
         initialTierId={query.tierId}
         initialQty={query.qty ? Number(query.qty) || 1 : 1}
         initialReference={query.reference}
-        bankTransferEnabled={bankTransferEnabled}
-        cardPaymentEnabled={Boolean(process.env.PAYSTACK_SECRET_KEY)}
+        paystackEnabled={Boolean(process.env.PAYSTACK_SECRET_KEY)}
         userEmail={currentUser?.email ?? ""}
         userName={currentUser?.name ?? ""}
       />

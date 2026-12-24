@@ -145,7 +145,7 @@ async function findUpcomingEventsWithRetry() {
       orderBy: { startsAt: "asc" },
       include: {
         organizer: { select: { name: true } },
-        ticketTiers: { select: { price: true } },
+        ticketTiers: { where: { price: { gt: 0 } }, select: { price: true } },
         orders: {
           where: { status: "PAID" },
           select: {

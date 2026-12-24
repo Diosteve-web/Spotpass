@@ -56,7 +56,7 @@ type TicketDraft = {
   perks: string[];
 };
 
-const TICKET_PERKS = ["Priority Entry", "VIP Lounge", "Free Drink", "Merch Pack"];
+const TICKET_PERKS = ["Priority Entry", "VIP Lounge", "Free Food", "Free Drink", "Merch Pack"];
 const EVENT_THEMES = [
   { id: "crimson", label: "Crimson", color: "#e74358" },
   { id: "amber", label: "Amber", color: "#f0a51b" },
@@ -88,13 +88,13 @@ export default function CreateEventPage() {
   const [coverPreview, setCoverPreview] = useState("");
   const [theme, setTheme] = useState("emerald");
   const [isPublic, setIsPublic] = useState(true);
-  const [ticketMode, setTicketMode] = useState<"FREE" | "PAID" | "MIXED">("MIXED");
+  const ticketMode = "PAID" as const;
   const [serviceFeePayer, setServiceFeePayer] = useState<"BUYER" | "ORGANIZER">("BUYER");
   const [tickets, setTickets] = useState<TicketDraft[]>([
     {
       id: "general-admission",
       name: "General Admission",
-      price: "0",
+      price: "500",
       quantity: "250",
       description: "General admission",
       perks: [],
@@ -102,11 +102,11 @@ export default function CreateEventPage() {
   ]);
   const [ticketDraft, setTicketDraft] = useState<TicketDraft>({
     id: "",
-    name: "",
-    price: "0",
+    name: "VIP ticket",
+    price: "",
     quantity: "100",
-    description: "",
-    perks: [],
+    description: "VIP access",
+    perks: ["VIP Lounge", "Free Food"],
   });
   const [editingTicketId, setEditingTicketId] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -187,23 +187,6 @@ export default function CreateEventPage() {
     }
   };
 
-  const setTicketModeAndPrices = (mode: "FREE" | "PAID" | "MIXED") => {
-    setTicketMode(mode);
-    if (mode === "FREE") {
-      setTickets((current) => current.map((ticket) => ({ ...ticket, price: "0" })));
-      setTicketDraft((current) => ({ ...current, price: "0" }));
-    } else if (mode === "PAID") {
-      setTickets((current) =>
-        current.map((ticket) =>
-          Number(ticket.price) > 0 ? ticket : { ...ticket, price: "500" },
-        ),
-      );
-      setTicketDraft((current) =>
-        Number(current.price) > 0 ? current : { ...current, price: "500" },
-      );
-    }
-  };
-
   const saveTicketDraft = () => {
     const price = Number(ticketDraft.price);
     const quantity = Number(ticketDraft.quantity);
@@ -212,14 +195,12 @@ export default function CreateEventPage() {
       return;
     }
     if (
-      price < 0 ||
+      price <= 0 ||
       price > 99_999_999.99 ||
       quantity < 1 ||
-      quantity > 100_000 ||
-      (ticketMode === "FREE" && price !== 0) ||
-      (ticketMode === "PAID" && price <= 0)
+      quantity > 100_000
     ) {
-      setFormError("Check the ticket price and quantity for the selected ticket mode.");
+      setFormError("Paid tickets need a price above ₦0 and a valid whole-number quantity.");
       return;
     }
 
@@ -237,7 +218,7 @@ export default function CreateEventPage() {
     setTicketDraft({
       id: "",
       name: "",
-      price: ticketMode === "PAID" ? "500" : "0",
+      price: "",
       quantity: "100",
       description: "",
       perks: [],
@@ -257,11 +238,11 @@ export default function CreateEventPage() {
       setEditingTicketId(null);
       setTicketDraft({
         id: "",
-        name: "",
-        price: ticketMode === "PAID" ? "500" : "0",
+        name: "VIP ticket",
+        price: "",
         quantity: "100",
-        description: "",
-        perks: [],
+        description: "VIP access",
+      perks: ["VIP Lounge", "Free Food"],
       });
     }
   };
@@ -902,31 +883,9 @@ export default function CreateEventPage() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 rounded-full bg-[#eef5f0] p-1 dark:bg-white/5">
-                {(["FREE", "PAID", "MIXED"] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => setTicketModeAndPrices(mode)}
-                    aria-pressed={ticketMode === mode}
-                    className={`h-9 rounded-full text-xs font-bold transition ${
-                      ticketMode === mode
-                        ? "bg-[#06301c] text-white shadow-sm"
-                        : "text-slate-600 hover:text-[#06301c] dark:text-white/60 dark:hover:text-white"
-                    }`}
-                  >
-                    {mode.charAt(0) + mode.slice(1).toLowerCase()}
-                  </button>
-                ))}
-              </div>
-
-              <p className="mt-3 rounded-xl bg-[#e7f5eb] px-3 py-3 text-xs leading-5 text-[#285c3e] dark:bg-[#17472d]/60 dark:text-[#c0e8cc]">
+              <p className="rounded-xl bg-[#e7f5eb] px-3 py-3 text-xs leading-5 text-[#285c3e] dark:bg-[#17472d]/60 dark:text-[#c0e8cc]">
                 <CircleDollarSign size={15} className="mr-1 inline-block align-[-3px]" />
-                {ticketMode === "FREE"
-                  ? "Free mode: every ticket is free and guests can reserve at no cost."
-                  : ticketMode === "PAID"
-                    ? "Paid mode: every ticket has a price in Nigerian naira."
-                    : "Mixed mode: add free admission and paid tickets together."}
+                Paid ticket tiers only. General Admission starts at ₦500; set a price for VIP before adding it.
               </p>
 
               <div className="mt-4 rounded-xl border border-[#e1e9e3] bg-[#f7faf7] p-3 dark:border-white/10 dark:bg-white/[0.03]">
@@ -975,11 +934,10 @@ export default function CreateEventPage() {
                     Price (₦)
                     <input
                       type="number"
-                      min="0"
+                      min="1"
                       max="99999999.99"
                       step="0.01"
-                      disabled={ticketMode === "FREE"}
-                      value={ticketMode === "FREE" ? "0" : ticketDraft.price}
+                      value={ticketDraft.price}
                       onChange={(event) =>
                         setTicketDraft((current) => ({ ...current, price: event.target.value }))
                       }
@@ -1056,7 +1014,7 @@ export default function CreateEventPage() {
                         setTicketDraft({
                           id: "",
                           name: "",
-                          price: ticketMode === "PAID" ? "500" : "0",
+                          price: "",
                           quantity: "100",
                           description: "",
                           perks: [],
@@ -1098,9 +1056,7 @@ export default function CreateEventPage() {
                           <span className="flex items-center gap-2 text-xs font-bold">
                             <span className="truncate">{ticket.name}</span>
                             <span className="shrink-0 rounded-full bg-[#e5f4e9] px-2 py-0.5 text-[9px] font-bold text-[#168248] dark:bg-[#17472d] dark:text-[#bdeacb]">
-                              {Number(ticket.price) === 0
-                                ? "Free"
-                                : `₦${Number(ticket.price).toLocaleString("en-NG")}`}
+                              {`₦${Number(ticket.price).toLocaleString("en-NG")}`}
                             </span>
                           </span>
                           <span className="mt-1 block truncate text-[10px] text-slate-500 dark:text-white/50">

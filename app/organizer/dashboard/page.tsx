@@ -70,13 +70,16 @@ async function OrganizerDashboardContent() {
   let events;
   let recentOrders;
   let withdrawnAgg;
+  let pendingAgg;
+  let pendingPayout;
+  let payoutAccount;
   try {
-    [events, recentOrders, withdrawnAgg] = await Promise.all([
+    [events, recentOrders, withdrawnAgg, pendingAgg, pendingPayout, payoutAccount] = await Promise.all([
       prisma.event.findMany({
         where: { organizerId: user.id },
         orderBy: { startsAt: "asc" },
         include: {
-          ticketTiers: { select: { sold: true } },
+          ticketTiers: { where: { price: { gt: 0 } }, select: { sold: true } },
           orders: {
             where: { status: "PAID" },
             select: { total: true, serviceFee: true },
@@ -89,19 +92,19 @@ async function OrganizerDashboardContent() {
         take: 10,
         include: { event: { select: { title: true } } },
       }),
-      prisma.payout
-        ? prisma.payout.aggregate({
-            where: { organizerId: user.id, status: { not: "FAILED" } },
-            _sum: { amount: true },
-          })
-        : prisma
-            .$queryRaw<Array<{ sum: string | number | null }>>`
-              SELECT COALESCE(SUM("amount"), 0) AS sum
-              FROM "Payout"
-              WHERE "organizerId" = ${user.id}::uuid AND "status" <> 'FAILED'
-            `
-            .then((rows) => ({ _sum: { amount: rows[0]?.sum ?? 0 } }))
-            .catch(() => ({ _sum: { amount: 0 } })),
+      prisma.payout.aggregate({
+        where: { organizerId: user.id, status: "PAID" },
+        _sum: { amount: true },
+      }),
+      prisma.payout.aggregate({
+        where: { organizerId: user.id, status: { in: ["PENDING", "PROCESSING"] } },
+        _sum: { amount: true },
+      }),
+      prisma.payout.findFirst({
+        where: { organizerId: user.id, status: { in: ["PENDING", "PROCESSING"] } },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.payoutAccount.findUnique({ where: { organizerId: user.id } }),
     ]);
   } catch (error) {
     console.error("Dashboard data could not be loaded.", error);
@@ -133,6 +136,7 @@ async function OrganizerDashboardContent() {
       startsAt: ev.startsAt.toISOString(),
       ticketsSold,
       revenue,
+      hasPaidTickets: ev.ticketTiers.length > 0,
     };
   });
 
@@ -151,15 +155,32 @@ async function OrganizerDashboardContent() {
         amount: Number(o.total),
         organizerNetAmount: Number(o.total) - Number(o.serviceFee),
         paymentMethod: o.paymentMethod,
+        paymentChannel: o.paymentChannel,
         status: o.status,
         createdAt: o.createdAt.toISOString(),
       }))}
+      initialPayoutAccount={payoutAccount ? {
+        bankCode: payoutAccount.bankCode,
+        bankName: payoutAccount.bankName,
+        accountName: payoutAccount.accountName,
+        accountNumberMasked: `${"•".repeat(Math.max(0, payoutAccount.accountNumber.length - 4))}${payoutAccount.accountNumber.slice(-4)}`,
+        verifiedAt: payoutAccount.verifiedAt.toISOString(),
+      } : null}
+      initialPendingPayout={pendingPayout ? {
+        id: pendingPayout.id,
+        amount: Number(pendingPayout.amount),
+        status: pendingPayout.status as "PENDING" | "PROCESSING",
+        createdAt: pendingPayout.createdAt.toISOString(),
+        bankName: pendingPayout.bankName,
+        accountNumberMasked: `${"•".repeat(Math.max(0, pendingPayout.accountNumber.length - 4))}${pendingPayout.accountNumber.slice(-4)}`,
+      } : null}
       stats={{
         eventsHosted: mappedEvents.length,
         totalRevenue,
         ticketsSold,
         attendeesCount: ticketsSold,
         totalWithdrawn: Number(withdrawnAgg._sum.amount ?? 0),
+        pendingClearance: Number(pendingAgg._sum.amount ?? 0),
       }}
     />
   );

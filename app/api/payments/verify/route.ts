@@ -63,6 +63,7 @@ export async function GET(request: Request) {
         reference?: string;
         amount?: number;
         currency?: string;
+        channel?: string;
       };
     }>(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
       headers: { Authorization: `Bearer ${secret}` },
@@ -77,7 +78,11 @@ export async function GET(request: Request) {
       transaction.currency === "NGN" &&
       transaction.amount === Math.round(Number(existing.total) * 100)
     ) {
-      const fulfilled = await fulfillPaidOrder(reference);
+      const paymentChannel =
+        typeof transaction.channel === "string" && /^[a-z_]{2,32}$/.test(transaction.channel)
+          ? transaction.channel
+          : undefined;
+      const fulfilled = await fulfillPaidOrder(reference, paymentChannel);
       return NextResponse.json({
         status: "PAID",
         tickets: fulfilled?.tickets ?? [],

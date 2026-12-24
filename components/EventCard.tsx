@@ -32,23 +32,16 @@ function getPricing(ticketPrices: number[]) {
     return { badge: "Tickets soon", price: "Price to be announced" };
   }
 
-  const min = Math.min(...prices);
-  const max = Math.max(...prices);
-  const allFree = prices.every((price) => price === 0);
-  const allPaid = prices.every((price) => price > 0);
-
-  if (allFree) {
-    return { badge: "Free", price: `${formatNaira(0)} · Free RSVP` };
+  const paidPrices = prices.filter((price) => price > 0);
+  if (paidPrices.length === 0) {
+    return { badge: "Tickets soon", price: "Price to be announced" };
   }
-
-  if (allPaid) {
-    return {
-      badge: "Paid",
-      price: min === max ? formatNaira(min) : `${formatNaira(min)} - ${formatNaira(max)}`,
-    };
-  }
-
-  return { badge: "Free / Mixed", price: `${formatNaira(0)} - ${formatNaira(max)}` };
+  const min = Math.min(...paidPrices);
+  const max = Math.max(...paidPrices);
+  return {
+    badge: "Paid",
+    price: min === max ? formatNaira(min) : `${formatNaira(min)} - ${formatNaira(max)}`,
+  };
 }
 
 function formatStartTime(value: string) {

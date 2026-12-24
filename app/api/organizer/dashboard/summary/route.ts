@@ -17,7 +17,7 @@ export async function GET() {
     );
   }
 
-  const [events, recentOrders, withdrawn] = await Promise.all([
+  const [events, recentOrders, withdrawn, pending, pendingPayout, payoutAccount] = await Promise.all([
     prisma.event.findMany({
       where: { organizerId: user.id },
       select: {
@@ -35,9 +35,18 @@ export async function GET() {
       include: { event: { select: { title: true } } },
     }),
     prisma.payout.aggregate({
-      where: { organizerId: user.id, status: { not: "FAILED" } },
+      where: { organizerId: user.id, status: "PAID" },
       _sum: { amount: true },
     }),
+    prisma.payout.aggregate({
+      where: { organizerId: user.id, status: { in: ["PENDING", "PROCESSING"] } },
+      _sum: { amount: true },
+    }),
+    prisma.payout.findFirst({
+      where: { organizerId: user.id, status: { in: ["PENDING", "PROCESSING"] } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.payoutAccount.findUnique({ where: { organizerId: user.id } }),
   ]);
 
   const totalRevenue = events.reduce(
@@ -59,6 +68,22 @@ export async function GET() {
     ticketsSold,
     attendeesCount: ticketsSold,
     totalWithdrawn: Number(withdrawn._sum.amount ?? 0),
+    pendingClearance: Number(pending._sum.amount ?? 0),
+    payoutAccount: payoutAccount ? {
+      bankCode: payoutAccount.bankCode,
+      bankName: payoutAccount.bankName,
+      accountName: payoutAccount.accountName,
+      accountNumberMasked: `${"•".repeat(Math.max(0, payoutAccount.accountNumber.length - 4))}${payoutAccount.accountNumber.slice(-4)}`,
+      verifiedAt: payoutAccount.verifiedAt.toISOString(),
+    } : null,
+    pendingPayout: pendingPayout ? {
+      id: pendingPayout.id,
+      amount: Number(pendingPayout.amount),
+      status: pendingPayout.status,
+      createdAt: pendingPayout.createdAt.toISOString(),
+      bankName: pendingPayout.bankName,
+      accountNumberMasked: `${"•".repeat(Math.max(0, pendingPayout.accountNumber.length - 4))}${pendingPayout.accountNumber.slice(-4)}`,
+    } : null,
     alerts: recentOrders.map((order) => ({
       id: order.id,
       eventId: order.eventId,
@@ -67,6 +92,7 @@ export async function GET() {
       amount: Number(order.total),
       organizerNetAmount: Number(order.total) - Number(order.serviceFee),
       paymentMethod: order.paymentMethod,
+      paymentChannel: order.paymentChannel,
       status: order.status,
       createdAt: order.createdAt.toISOString(),
     })),

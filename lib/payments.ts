@@ -17,7 +17,7 @@ export function generateOrderReference() {
 /**
  * Idempotently marks an order PAID, increments tier sold count, and issues ticket codes.
  */
-export async function fulfillPaidOrder(reference: string) {
+export async function fulfillPaidOrder(reference: string, paymentChannel?: string) {
   const result = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "reference" = ${reference} FOR UPDATE`;
 
@@ -84,7 +84,10 @@ export async function fulfillPaidOrder(reference: string) {
 
     await tx.order.update({
       where: { id: order.id },
-      data: { status: "PAID" },
+      data: {
+        status: "PAID",
+        ...(paymentChannel ? { paymentChannel } : {}),
+      },
     });
 
     const createdTickets = [];

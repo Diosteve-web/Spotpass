@@ -30,6 +30,7 @@ const ALLOWED_THEMES = new Set(["crimson", "amber", "emerald", "violet"]);
 const ALLOWED_TICKET_PERKS = new Set([
   "Priority Entry",
   "VIP Lounge",
+  "Free Food",
   "Free Drink",
   "Merch Pack",
 ]);
@@ -96,7 +97,7 @@ export async function POST(request: Request) {
     );
   }
   if (
-    (ticketMode !== "FREE" && ticketMode !== "PAID" && ticketMode !== "MIXED") ||
+    ticketMode !== "PAID" ||
     (serviceFeePayer !== "BUYER" && serviceFeePayer !== "ORGANIZER") ||
     typeof theme !== "string" ||
     !ALLOWED_THEMES.has(theme) ||
@@ -176,7 +177,7 @@ export async function POST(request: Request) {
       ticket.name.trim().length > 80 ||
       typeof ticket.price !== "number" ||
       !Number.isFinite(ticket.price) ||
-      ticket.price < 0 ||
+      ticket.price <= 0 ||
       ticket.price > 99_999_999.99 ||
       Math.round(ticket.price * 100) !== ticket.price * 100 ||
       typeof ticket.quantity !== "number" ||
@@ -202,12 +203,9 @@ export async function POST(request: Request) {
   }
 
   const prices = tickets.map((ticket) => ticket.price);
-  if (
-    (ticketMode === "FREE" && prices.some((price) => price !== 0)) ||
-    (ticketMode === "PAID" && prices.some((price) => price <= 0))
-  ) {
+  if (prices.some((price) => price <= 0)) {
     return NextResponse.json(
-      { error: "Ticket prices do not match the selected ticket mode." },
+      { error: "Every ticket tier must have a price above ₦0." },
       { status: 400 },
     );
   }

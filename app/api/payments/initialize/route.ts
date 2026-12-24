@@ -2,7 +2,6 @@ import axios from "axios";
 import { NextResponse } from "next/server";
 import {
   calculateServiceFee,
-  fulfillPaidOrder,
   generateOrderReference,
 } from "@/lib/payments";
 import { prisma } from "@/lib/prisma";
@@ -15,18 +14,7 @@ type InitializeBody = {
   quantity?: unknown;
   email?: unknown;
   name?: unknown;
-  method?: unknown;
 };
-
-function getBankTransferDetails() {
-  const bankName = process.env.BANK_TRANSFER_BANK_NAME?.trim();
-  const accountName = process.env.BANK_TRANSFER_ACCOUNT_NAME?.trim();
-  const accountNumber = process.env.BANK_TRANSFER_ACCOUNT_NUMBER?.trim();
-  if (!bankName || !accountName || !/^\d{10}$/.test(accountNumber ?? "")) {
-    return null;
-  }
-  return { bankName, accountName, accountNumber };
-}
 
 export async function POST(request: Request) {
   const user = await getAuthenticatedAppUser();
@@ -66,7 +54,6 @@ export async function POST(request: Request) {
     typeof body.name === "string" && body.name.trim()
       ? body.name.trim()
       : user.name || user.email.split("@")[0];
-  const method = body.method === "BANK_TRANSFER" ? "BANK_TRANSFER" : "CARD";
 
   if (!eventId || !tierId || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
     return NextResponse.json(
@@ -109,6 +96,9 @@ export async function POST(request: Request) {
       { status: 409 },
     );
   }
+  if (Number(tier.price) <= 0) {
+    return NextResponse.json({ error: "Only paid ticket tiers can be checked out." }, { status: 400 });
+  }
   if (!tier.event.isPublic && tier.event.organizerId !== user.id) {
     return NextResponse.json({ error: "Event not found." }, { status: 404 });
   }
@@ -126,29 +116,12 @@ export async function POST(request: Request) {
   const totalAmount = subtotal + serviceFee;
   const reference = generateOrderReference();
 
-  const bankDetails =
-    method === "BANK_TRANSFER" && totalAmount > 0
-      ? getBankTransferDetails()
-      : null;
-  if (method === "BANK_TRANSFER" && totalAmount > 0 && !bankDetails) {
+  const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
+  if (!paystackSecret) {
     return NextResponse.json(
       {
         error:
-          "Bank transfer is not configured. Add a verified bank name, account name, and 10-digit account number before enabling this option.",
-      },
-      { status: 503 },
-    );
-  }
-
-  const paystackSecret =
-    method === "CARD" && totalAmount > 0
-      ? process.env.PAYSTACK_SECRET_KEY
-      : undefined;
-  if (method === "CARD" && totalAmount > 0 && !paystackSecret) {
-    return NextResponse.json(
-      {
-        error:
-          "Paystack is not configured yet (PAYSTACK_SECRET_KEY missing). Use Bank Transfer instead.",
+          "Paystack is not configured yet (PAYSTACK_SECRET_KEY missing).",
       },
       { status: 503 },
     );
@@ -163,34 +136,12 @@ export async function POST(request: Request) {
       reference,
       total: totalAmount,
       serviceFee,
-      paymentMethod: method,
+      paymentMethod: "CARD",
       status: "PENDING",
       attendeeName: name,
       attendeeEmail: email,
     },
   });
-
-  // Free RSVP tickets are fulfilled immediately without gateway redirect.
-  if (totalAmount === 0) {
-    const fulfilled = await fulfillPaidOrder(reference);
-    return NextResponse.json({
-      free: true,
-      reference,
-      orderId: order.id,
-      tickets: fulfilled?.tickets ?? [],
-    });
-  }
-
-  if (method === "BANK_TRANSFER" && totalAmount > 0 && bankDetails) {
-    return NextResponse.json({
-      method: "BANK_TRANSFER",
-      reference,
-      orderId: order.id,
-      amount: totalAmount,
-      serviceFee,
-      bankDetails,
-    });
-  }
 
   if (!paystackSecret) {
     return NextResponse.json({ error: "Payment provider is unavailable." }, { status: 503 });
@@ -217,6 +168,8 @@ export async function POST(request: Request) {
       {
         email,
         amount: Math.round(totalAmount * 100),
+        currency: "NGN",
+        channels: ["card", "bank", "bank_transfer", "ussd"],
         reference,
         callback_url: callback.toString(),
         metadata: {
@@ -239,6 +192,7 @@ export async function POST(request: Request) {
     if (
       !paystackRes.data.status ||
       !paystackRes.data.data?.authorization_url ||
+      !paystackRes.data.data.access_code ||
       paystackRes.data.data.reference !== reference
     ) {
       await prisma.order.updateMany({
@@ -255,7 +209,7 @@ export async function POST(request: Request) {
       method: "CARD",
       reference,
       orderId: order.id,
-      authorization_url: paystackRes.data.data.authorization_url,
+      access_code: paystackRes.data.data.access_code,
     });
   } catch (error) {
     console.error("Paystack initialization failed.", error);
@@ -264,7 +218,7 @@ export async function POST(request: Request) {
       data: { status: "FAILED" },
     });
     return NextResponse.json(
-      { error: "Could not reach Paystack right now. Try Bank Transfer." },
+      { error: "Could not reach Paystack right now. Please try again." },
       { status: 502 },
     );
   }

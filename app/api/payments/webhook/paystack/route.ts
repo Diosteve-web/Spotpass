@@ -26,6 +26,7 @@ export async function POST(request: Request) {
       reference?: unknown;
       amount?: unknown;
       currency?: unknown;
+      channel?: unknown;
     };
   };
   try {
@@ -35,6 +36,7 @@ export async function POST(request: Request) {
         reference?: unknown;
         amount?: unknown;
         currency?: unknown;
+        channel?: unknown;
       };
     };
   } catch {
@@ -60,7 +62,11 @@ export async function POST(request: Request) {
         console.error("Paystack webhook did not match an eligible order.");
         return NextResponse.json({ error: "Payment does not match an order." }, { status: 400 });
       }
-      await fulfillPaidOrder(payload.data.reference);
+      const paymentChannel =
+        typeof payload.data.channel === "string" && /^[a-z_]{2,32}$/.test(payload.data.channel)
+          ? payload.data.channel
+          : undefined;
+      await fulfillPaidOrder(payload.data.reference, paymentChannel);
     } catch (error) {
       console.error("Paystack webhook fulfillment failed.", error);
       return NextResponse.json(

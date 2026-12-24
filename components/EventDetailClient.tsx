@@ -377,11 +377,6 @@ export default function EventDetailClient({
                             <span className="text-sm font-bold text-[#06301C] dark:text-white">
                               {tier.name}
                             </span>
-                            {tier.price === 0 && (
-                              <span className="rounded-full bg-[#E8F5E9] px-2.5 py-0.5 text-[10px] font-bold text-[#06301C]">
-                                Free
-                              </span>
-                            )}
                             {tier.perks.slice(0, 2).map((perk) => (
                               <span
                                 key={perk}

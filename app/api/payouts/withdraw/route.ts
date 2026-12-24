@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { consumeRateLimit } from "@/lib/rate-limit";
-import { getAuthenticatedAppUser } from "@/lib/server/app-user";
+import { canManageEvents, getAuthenticatedAppUser } from "@/lib/server/app-user";
 
 export async function POST(request: Request) {
   const user = await getAuthenticatedAppUser();
   if (!user) {
     return NextResponse.json({ error: "Sign in to withdraw funds." }, { status: 401 });
   }
+  if (!canManageEvents(user.role)) return NextResponse.json({ error: "Only organizers can withdraw event funds." }, { status: 403 });
 
   const limit = await consumeRateLimit(`payout-request:${user.id}`, 5, 60_000);
   if (!limit.allowed) {
@@ -17,21 +18,14 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { amount?: unknown; bankName?: unknown; accountNumber?: unknown };
+  let body: { amount?: unknown };
   try {
-    body = (await request.json()) as {
-      amount?: unknown;
-      bankName?: unknown;
-      accountNumber?: unknown;
-    };
+    body = (await request.json()) as { amount?: unknown };
   } catch {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
   const amount = Number(body.amount);
-  const bankName = typeof body.bankName === "string" ? body.bankName.trim() : "";
-  const accountNumber =
-    typeof body.accountNumber === "string" ? body.accountNumber.trim() : "";
 
   if (!Number.isFinite(amount) || amount < 1000) {
     return NextResponse.json(
@@ -39,13 +33,6 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  if (!bankName || !/^\d{10}$/.test(accountNumber)) {
-    return NextResponse.json(
-      { error: "Enter a bank name and a 10-digit account number." },
-      { status: 400 },
-    );
-  }
-
   if (Math.round(amount * 100) !== amount * 100) {
     return NextResponse.json({ error: "Amount can have at most two decimal places." }, { status: 400 });
   }
@@ -55,19 +42,34 @@ export async function POST(request: Request) {
     // reserve the same available funds twice.
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${user.id}, 0))`;
 
+    const account = await tx.payoutAccount.findUnique({ where: { organizerId: user.id } });
+    if (!account) return { error: "Add and verify a payout account before withdrawing." };
+    const activeRequest = await tx.payout.findFirst({
+      where: { organizerId: user.id, status: { in: ["PENDING", "PROCESSING"] } },
+      select: { id: true },
+    });
+    if (activeRequest) return { error: "You already have a pending withdrawal request." };
+
     const earnedRows = await tx.$queryRaw<Array<{ sum: string | number | null }>>`
       SELECT COALESCE(SUM(o."total" - o."serviceFee"), 0) AS sum
       FROM "Order" o
       INNER JOIN "Event" e ON e."id" = o."eventId"
       WHERE e."organizerId" = ${user.id}::uuid AND o."status" = 'PAID'
     `;
-    const withdrawnAgg = await tx.payout.aggregate({
-      where: { organizerId: user.id, status: { not: "FAILED" } },
+    const [withdrawnAgg, pendingAgg] = await Promise.all([
+      tx.payout.aggregate({
+      where: { organizerId: user.id, status: "PAID" },
       _sum: { amount: true },
-    });
+      }),
+      tx.payout.aggregate({
+        where: { organizerId: user.id, status: { in: ["PENDING", "PROCESSING"] } },
+        _sum: { amount: true },
+      }),
+    ]);
     const totalEarned = Number(earnedRows[0]?.sum ?? 0);
     const totalWithdrawn = Number(withdrawnAgg._sum.amount ?? 0);
-    const available = Math.max(0, totalEarned - totalWithdrawn);
+    const pendingAmount = Number(pendingAgg._sum.amount ?? 0);
+    const available = Math.max(0, totalEarned - totalWithdrawn - pendingAmount);
 
     if (amount > available) {
       return { error: `Insufficient balance. Available: ₦${available.toLocaleString("en-NG")}.` };
@@ -77,8 +79,8 @@ export async function POST(request: Request) {
       data: {
         organizerId: user.id,
         amount,
-        bankName,
-        accountNumber,
+        bankName: account.bankName,
+        accountNumber: account.accountNumber,
         status: "PENDING",
       },
     });
@@ -94,7 +96,7 @@ export async function POST(request: Request) {
       id: result.payout.id,
       amount: Number(result.payout.amount),
       bankName: result.payout.bankName,
-      accountNumber: result.payout.accountNumber,
+      accountNumberMasked: `${"•".repeat(Math.max(0, result.payout.accountNumber.length - 4))}${result.payout.accountNumber.slice(-4)}`,
       status: result.payout.status,
       createdAt: result.payout.createdAt.toISOString(),
     },

@@ -6,8 +6,6 @@ import {
   BarChart3,
   BellRing,
   CalendarDays,
-  CheckCircle2,
-  LoaderCircle,
   MapPin,
   Plus,
   Ticket,
@@ -16,6 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { getDisplayErrorMessage } from "@/lib/error-message";
+import WithdrawalPanel from "@/components/WithdrawalPanel";
 
 export type DashboardEventItem = {
   id: string;
@@ -24,6 +23,7 @@ export type DashboardEventItem = {
   startsAt: string;
   ticketsSold: number;
   revenue: number;
+  hasPaidTickets: boolean;
 };
 
 export type DashboardAlertItem = {
@@ -34,20 +34,41 @@ export type DashboardAlertItem = {
   amount: number;
   organizerNetAmount?: number;
   paymentMethod: "BANK_TRANSFER" | "CARD";
+  paymentChannel?: string | null;
   status: string;
   createdAt: string;
 };
+
+export type DashboardPayoutAccount = {
+  bankCode: string;
+  bankName: string;
+  accountName: string;
+  accountNumberMasked: string;
+  verifiedAt: string;
+} | null;
+
+export type DashboardPendingPayout = {
+  id: string;
+  amount: number;
+  status: "PENDING" | "PROCESSING";
+  createdAt: string;
+  bankName: string;
+  accountNumberMasked: string;
+} | null;
 
 type OrganizerDashboardClientProps = {
   organizerId: string;
   events: DashboardEventItem[];
   initialAlerts: DashboardAlertItem[];
+  initialPayoutAccount: DashboardPayoutAccount;
+  initialPendingPayout: DashboardPendingPayout;
   stats: {
     eventsHosted: number;
     totalRevenue: number;
     ticketsSold: number;
     attendeesCount: number;
     totalWithdrawn: number;
+    pendingClearance: number;
   };
 };
 
@@ -61,6 +82,8 @@ export default function OrganizerDashboardClient({
   organizerId,
   events,
   initialAlerts,
+  initialPayoutAccount,
+  initialPendingPayout,
   stats,
 }: OrganizerDashboardClientProps) {
   const [tab, setTab] = useState<"EVENTS" | "PAYMENTS" | "INSIGHTS">("PAYMENTS");
@@ -69,15 +92,27 @@ export default function OrganizerDashboardClient({
   const [ticketsSold, setTicketsSold] = useState(stats.ticketsSold);
   const [attendeesCount, setAttendeesCount] = useState(stats.attendeesCount);
   const [totalWithdrawn, setTotalWithdrawn] = useState(stats.totalWithdrawn);
-
-  const [bankName, setBankName] = useState("OPay");
-  const [accountNumber, setAccountNumber] = useState("");
+  const [pendingClearance, setPendingClearance] = useState(stats.pendingClearance);
+  const [payoutAccount, setPayoutAccount] = useState(initialPayoutAccount);
+  const [pendingPayout, setPendingPayout] = useState(initialPendingPayout);
   const [withdrawAmount, setWithdrawAmount] = useState("");
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawError, setWithdrawError] = useState("");
   const [withdrawSuccess, setWithdrawSuccess] = useState("");
+  const [editingAccount, setEditingAccount] = useState(false);
+  const [banks, setBanks] = useState<Array<{ name: string; code: string }>>([]);
+  const [bankCode, setBankCode] = useState("");
+  const [newAccountNumber, setNewAccountNumber] = useState("");
+  const [verifiedAccountName, setVerifiedAccountName] = useState("");
+  const [verifiedBankName, setVerifiedBankName] = useState("");
+  const [verifyingAccount, setVerifyingAccount] = useState(false);
+  const [savingAccount, setSavingAccount] = useState(false);
+  const [accountError, setAccountError] = useState("");
+  const [accountNotice, setAccountNotice] = useState("");
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancellingPayout, setCancellingPayout] = useState(false);
 
-  const availableBalance = Math.max(0, totalRevenue - totalWithdrawn);
+  const availableBalance = Math.max(0, totalRevenue - totalWithdrawn - pendingClearance);
   const currentEvent = events[0] ?? null;
 
   useEffect(() => {
@@ -89,7 +124,10 @@ export default function OrganizerDashboardClient({
           ticketsSold: number;
           attendeesCount: number;
           totalWithdrawn: number;
+          pendingClearance: number;
           alerts: DashboardAlertItem[];
+          payoutAccount: DashboardPayoutAccount;
+          pendingPayout: DashboardPendingPayout;
         }>("/api/organizer/dashboard/summary");
         if (!active) return;
         setAlerts(data.alerts);
@@ -97,6 +135,9 @@ export default function OrganizerDashboardClient({
         setTicketsSold(data.ticketsSold);
         setAttendeesCount(data.attendeesCount);
         setTotalWithdrawn(data.totalWithdrawn);
+        setPendingClearance(data.pendingClearance);
+        setPayoutAccount(data.payoutAccount);
+        setPendingPayout(data.pendingPayout);
       } catch {
         // Keep the last authenticated dashboard values if a refresh fails.
       }
@@ -114,33 +155,114 @@ export default function OrganizerDashboardClient({
     e.preventDefault();
     setWithdrawError("");
     setWithdrawSuccess("");
-
     const amount = Number(withdrawAmount);
-    if (!Number.isFinite(amount) || amount < 1000) {
-      setWithdrawError("Minimum withdrawal is ₦1,000.");
+    if (!Number.isFinite(amount) || amount < 1000 || Math.round(amount * 100) !== amount * 100) {
+      setWithdrawError("Enter at least ₦1,000, with no more than two decimal places.");
       return;
     }
-
+    if (amount > availableBalance) {
+      setWithdrawError("Your available balance is " + formatNaira(availableBalance) + ".");
+      return;
+    }
     setWithdrawing(true);
     try {
       const { data } = await axios.post<{
-        payout: { amount: number };
+        payout: { id: string; amount: number; status: "PENDING"; createdAt: string; bankName: string; accountNumberMasked: string };
         available: number;
-      }>("/api/payouts/withdraw", {
-        amount,
-        bankName,
-        accountNumber,
-      });
-
-      setTotalWithdrawn((prev) => prev + data.payout.amount);
+      }>("/api/payouts/withdraw", { amount });
+      setPendingPayout(data.payout);
+      setPendingClearance((prev) => prev + data.payout.amount);
       setWithdrawAmount("");
-      setWithdrawSuccess(
-        `Withdrawal request for ${formatNaira(data.payout.amount)} to ${bankName} (${accountNumber}) was submitted for manual review.`,
-      );
+      setWithdrawSuccess("Withdrawal request for " + formatNaira(data.payout.amount) + " submitted for review.");
     } catch (err) {
       setWithdrawError(getDisplayErrorMessage(err, "Withdrawal failed."));
     } finally {
       setWithdrawing(false);
+    }
+  }
+
+  async function openAccountEditor() {
+    setEditingAccount(true);
+    setAccountError("");
+    setAccountNotice("");
+    if (banks.length) return;
+    try {
+      const { data } = await axios.get<{ banks: Array<{ name: string; code: string }> }>("/api/payouts/banks");
+      setBanks(data.banks);
+    } catch (error) {
+      setAccountError(getDisplayErrorMessage(error, "Could not load Nigerian banks."));
+    }
+  }
+
+  function closeAccountEditor() {
+    setEditingAccount(false);
+    setAccountError("");
+  }
+
+  function updatePayoutAccountNumber(value: string) {
+    setNewAccountNumber(value);
+    setVerifiedAccountName("");
+    setVerifiedBankName("");
+  }
+
+  async function verifyPayoutAccount() {
+    setAccountError("");
+    setAccountNotice("");
+    if (!bankCode || !/^\d{10}$/.test(newAccountNumber.trim())) {
+      setAccountError("Choose a bank and enter its 10-digit account number.");
+      return;
+    }
+    setVerifyingAccount(true);
+    try {
+      const { data } = await axios.post<{ bankName: string; accountName: string }>("/api/payouts/verify-account", {
+        bankCode,
+        accountNumber: newAccountNumber.trim(),
+      });
+      setVerifiedAccountName(data.accountName);
+      setVerifiedBankName(data.bankName);
+    } catch (error) {
+      setVerifiedAccountName("");
+      setVerifiedBankName("");
+      setAccountError(getDisplayErrorMessage(error, "Could not verify this account."));
+    } finally {
+      setVerifyingAccount(false);
+    }
+  }
+
+  async function savePayoutAccount() {
+    setSavingAccount(true);
+    setAccountError("");
+    try {
+      const { data } = await axios.put<{ account: NonNullable<DashboardPayoutAccount> }>("/api/payouts/account", {
+        bankCode,
+        accountNumber: newAccountNumber.trim(),
+      });
+      setPayoutAccount(data.account);
+      setEditingAccount(false);
+      setNewAccountNumber("");
+      setVerifiedAccountName("");
+      setAccountNotice("Payout account updated and verified.");
+    } catch (error) {
+      setAccountError(getDisplayErrorMessage(error, "Could not save this payout account."));
+    } finally {
+      setSavingAccount(false);
+    }
+  }
+
+  async function cancelPendingPayout() {
+    if (!pendingPayout) return;
+    setCancellingPayout(true);
+    try {
+      await axios.post("/api/payouts/" + pendingPayout.id + "/cancel");
+      setPendingClearance((value) => Math.max(0, value - pendingPayout.amount));
+      setPendingPayout(null);
+      setConfirmCancel(false);
+      setWithdrawSuccess("Withdrawal request cancelled. The amount is available again.");
+      setWithdrawError("");
+    } catch (error) {
+      setWithdrawError(getDisplayErrorMessage(error, "This withdrawal can no longer be cancelled."));
+    } finally {
+      setCancellingPayout(false);
     }
   }
 
@@ -396,8 +518,12 @@ export default function OrganizerDashboardClient({
                   <p className="font-bold">{formatNaira(totalRevenue)}</p>
                 </div>
                 <div>
-                  <p className="text-white/60">Reserved / Paid</p>
+                  <p className="text-white/60">Withdrawn · Paid</p>
                   <p className="font-bold">{formatNaira(totalWithdrawn)}</p>
+                </div>
+                <div>
+                  <p className="text-white/60">Pending clearance</p>
+                  <p className="font-bold">{formatNaira(pendingClearance)}</p>
                 </div>
               </div>
             </section>
@@ -432,7 +558,15 @@ export default function OrganizerDashboardClient({
                         </p>
                         <p className="truncate text-[11px] text-slate-500">
                           {alert.eventTitle} ·{" "}
-                          {alert.paymentMethod === "BANK_TRANSFER" ? "Bank Transfer" : "Card"}
+                          {alert.paymentChannel === "bank_transfer"
+                            ? "Paystack Transfer"
+                            : alert.paymentChannel === "bank"
+                              ? "Pay with Bank"
+                            : alert.paymentChannel === "ussd"
+                                ? "USSD"
+                                : alert.paymentMethod === "BANK_TRANSFER"
+                                  ? "Manual transfer"
+                                  : "Card"}
                         </p>
                       </div>
                       <span className="shrink-0 rounded-full bg-[#E8F5E9] px-2.5 py-1 text-[10px] font-bold text-[#06301C]">
@@ -443,103 +577,18 @@ export default function OrganizerDashboardClient({
                 </ul>
               )}
 
-              {currentEvent && (
+              {currentEvent?.hasPaidTickets && (
                 <Link
                   href={`/events/${currentEvent.id}/checkout`}
                   className="mt-4 flex h-10 w-full items-center justify-center rounded-full border border-[#DCE8E0] bg-[#F7FAF8] text-xs font-bold text-[#06301C] transition hover:bg-[#E8F5E9] dark:border-white/10 dark:bg-white/5 dark:text-white"
                 >
-                  Open Ticket Payment (Transfer &amp; Card)
+                  Open Paystack checkout
                 </Link>
               )}
             </section>
           </div>
 
-          {/* Right Column: Withdraw funds */}
-          <section className="rounded-3xl border border-gray-100 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-[#10251a] lg:col-span-6">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-extrabold text-[#06301C] dark:text-white">
-                Withdraw funds
-              </h2>
-              <span className="rounded-full bg-[#E8F5E9] px-3 py-1 text-xs font-bold text-[#06301C]">
-                Available: {formatNaira(availableBalance)}
-              </span>
-            </div>
-
-            <form onSubmit={handleWithdraw} className="mt-5 space-y-4">
-              <div>
-                <label className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-white/75">
-                  Bank Name
-                </label>
-                <input
-                  type="text"
-                  value={bankName}
-                  onChange={(e) => setBankName(e.target.value)}
-                  placeholder="e.g. OPay, GTBank, Kuda"
-                  className="h-11 w-full rounded-2xl border border-[#DCE8E0] bg-[#F7FAF8] px-4 text-sm text-[#06301C] outline-none focus:border-[#0FA958] dark:border-white/10 dark:bg-white/5 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-white/75">
-                  Account Number
-                </label>
-                <input
-                  type="text"
-                  value={accountNumber}
-                  onChange={(e) => setAccountNumber(e.target.value)}
-                  placeholder="10-digit NUBAN account number"
-                  className="h-11 w-full rounded-2xl border border-[#DCE8E0] bg-[#F7FAF8] px-4 text-sm text-[#06301C] outline-none focus:border-[#0FA958] dark:border-white/10 dark:bg-white/5 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-white/75">
-                  Amount to withdraw (₦)
-                </label>
-                <div className="flex items-center gap-2 rounded-2xl border border-[#DCE8E0] bg-[#F7FAF8] px-4 dark:border-white/10 dark:bg-white/5">
-                  <input
-                    type="number"
-                    min={1000}
-                    value={withdrawAmount}
-                    onChange={(e) => setWithdrawAmount(e.target.value)}
-                    placeholder="5000"
-                    className="h-11 min-w-0 flex-1 bg-transparent text-sm text-[#06301C] outline-none dark:text-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setWithdrawAmount(String(availableBalance))}
-                    className="rounded-full bg-[#E8F5E9] px-3 py-1 text-xs font-bold text-[#06301C]"
-                  >
-                    Max
-                  </button>
-                </div>
-                <p className="mt-1.5 text-[11px] text-slate-400">
-                  Minimum withdrawal is ₦1,000. Requests wait for manual bank review.
-                </p>
-              </div>
-
-              {withdrawError && (
-                <p className="rounded-2xl bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
-                  {withdrawError}
-                </p>
-              )}
-              {withdrawSuccess && (
-                <p className="flex items-center gap-2 rounded-2xl bg-[#E8F5E9] px-4 py-3 text-xs font-semibold text-[#06301C]">
-                  <CheckCircle2 size={15} className="text-[#0FA958]" />
-                  {withdrawSuccess}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={withdrawing || availableBalance < 1000}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#06301C] text-sm font-bold text-white transition hover:bg-[#0A4429] disabled:opacity-50"
-              >
-                {withdrawing && <LoaderCircle size={15} className="animate-spin" />}
-                Withdraw
-              </button>
-            </form>
-          </section>
+          <WithdrawalPanel availableBalance={availableBalance} payoutAccount={payoutAccount} pendingPayout={pendingPayout} withdrawAmount={withdrawAmount} setWithdrawAmount={setWithdrawAmount} withdrawing={withdrawing} withdrawError={withdrawError} withdrawSuccess={withdrawSuccess} handleWithdraw={handleWithdraw} editingAccount={editingAccount} openAccountEditor={openAccountEditor} banks={banks} bankCode={bankCode} setBankCode={setBankCode} newAccountNumber={newAccountNumber} setNewAccountNumber={updatePayoutAccountNumber} verifiedAccountName={verifiedAccountName} verifiedBankName={verifiedBankName} verifyingAccount={verifyingAccount} savingAccount={savingAccount} accountError={accountError} accountNotice={accountNotice} closeAccountEditor={closeAccountEditor} verifyPayoutAccount={verifyPayoutAccount} savePayoutAccount={savePayoutAccount} confirmCancel={confirmCancel} setConfirmCancel={setConfirmCancel} cancellingPayout={cancellingPayout} cancelPendingPayout={cancelPendingPayout} />
         </div>
       )}
     </div>
