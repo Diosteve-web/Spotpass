@@ -26,7 +26,7 @@ type MapLibreRouteMapProps = {
   heightClass?: string;
 };
 
-const MAPTILER_KEY = process.env.NEXT_PUBLIC_MAPTILER_KEY;
+const MAPTILER_KEY = process.env.NEXT_PUBLIC_MAPTILER_KEY?.trim() || null;
 const STYLE_IDS: Record<BaseStyle, string> = {
   map: "streets-v2",
   satellite: "hybrid",
@@ -48,10 +48,17 @@ const FALLBACK_STYLE: StyleSpecification = {
   layers: [{ id: "carto", type: "raster", source: "carto" }],
 };
 
-function getStyle(base: BaseStyle): string | StyleSpecification {
-  return MAPTILER_KEY
-    ? `https://api.maptiler.com/maps/${STYLE_IDS[base]}/style.json?key=${MAPTILER_KEY}`
-    : FALLBACK_STYLE;
+function getStyle(
+  base: BaseStyle,
+  useFallback: boolean,
+): string | StyleSpecification {
+  if (!MAPTILER_KEY || useFallback) return FALLBACK_STYLE;
+
+  const styleUrl = new URL(
+    `https://api.maptiler.com/maps/${STYLE_IDS[base]}/style.json`,
+  );
+  styleUrl.searchParams.set("key", MAPTILER_KEY);
+  return styleUrl.toString();
 }
 
 function createPin(color: string, ring: string) {
@@ -83,13 +90,18 @@ export default function MapLibreRouteMap({
     venuePoint.lng,
     venuePoint.lat,
   ]);
-  const appliedBase = useRef<BaseStyle>("map");
+  const fallbackApplied = useRef(!MAPTILER_KEY);
+  const appliedStyleKey = useRef(MAPTILER_KEY ? "map" : "fallback");
   const [mapState, setMapState] = useState<{
     lib: MapLibreModule;
     map: MapLibreMap;
   } | null>(null);
   const [base, setBase] = useState<BaseStyle>("map");
   const [is3D, setIs3D] = useState(false);
+  const [fallbackStyle, setFallbackStyle] = useState(!MAPTILER_KEY);
+  const [mapMessage, setMapMessage] = useState<string | null>(
+    MAPTILER_KEY ? null : "Using a free map. MapTiler enables satellite and 3D.",
+  );
 
   const userLat = userPoint?.lat;
   const userLng = userPoint?.lng;
@@ -115,7 +127,7 @@ export default function MapLibreRouteMap({
 
         const created = new lib.Map({
           container,
-          style: getStyle("map"),
+          style: getStyle("map", !MAPTILER_KEY),
           center: initialCenter.current,
           zoom: 14,
           scrollZoom: false,
@@ -126,12 +138,33 @@ export default function MapLibreRouteMap({
           "top-right",
         );
 
+        created.on("error", (event) => {
+          const errorMessage =
+            event.error instanceof Error ? event.error.message : "Unknown map error";
+          const safeMessage = MAPTILER_KEY
+            ? errorMessage
+                .replaceAll(MAPTILER_KEY, "[redacted]")
+                .replaceAll(encodeURIComponent(MAPTILER_KEY), "[redacted]")
+            : errorMessage;
+          console.error("MapLibre map resource error.", safeMessage);
+
+          if (!fallbackApplied.current && MAPTILER_KEY) {
+            fallbackApplied.current = true;
+            appliedStyleKey.current = "fallback";
+            setFallbackStyle(true);
+            setMapMessage("MapTiler could not load. Showing a free fallback map.");
+            created.setStyle(FALLBACK_STYLE);
+          } else {
+            setMapMessage("Some map tiles could not be loaded. Check your connection.");
+          }
+        });
+
         map = created;
-        appliedBase.current = "map";
         setMapState({ lib, map: created });
       })
       .catch((error: unknown) => {
         console.error("Could not load the event map.", error);
+        setMapMessage("The map could not be loaded. Please refresh and try again.");
       });
 
     return () => {
@@ -141,10 +174,12 @@ export default function MapLibreRouteMap({
   }, []);
 
   useEffect(() => {
-    if (!mapState || appliedBase.current === base) return;
-    appliedBase.current = base;
-    mapState.map.setStyle(getStyle(base));
-  }, [mapState, base]);
+    if (!mapState) return;
+    const styleKey = fallbackStyle ? "fallback" : base;
+    if (appliedStyleKey.current === styleKey) return;
+    appliedStyleKey.current = styleKey;
+    mapState.map.setStyle(getStyle(base, fallbackStyle));
+  }, [mapState, base, fallbackStyle]);
 
   useEffect(() => {
     if (!mapState) return;
@@ -227,7 +262,7 @@ export default function MapLibreRouteMap({
     const applyStyleLayers = () => {
       if (!map.isStyleLoaded()) return;
 
-      if (is3D && MAPTILER_KEY) {
+      if (is3D && MAPTILER_KEY && !fallbackStyle) {
         if (!map.getSource("terrain-dem")) {
           map.addSource("terrain-dem", {
             type: "raster-dem",
@@ -325,6 +360,7 @@ export default function MapLibreRouteMap({
     mapState,
     base,
     is3D,
+    fallbackStyle,
     routeKey,
     userLat,
     userLng,
@@ -348,7 +384,9 @@ export default function MapLibreRouteMap({
         : "text-[#06301C] hover:bg-[#E3F3E9] dark:text-white dark:hover:bg-white/10"
     }`;
   const mapTilerHint = MAPTILER_KEY
-    ? undefined
+    ? fallbackStyle
+      ? "MapTiler is unavailable; reload after checking the key and allowed origins."
+      : undefined
     : "Add NEXT_PUBLIC_MAPTILER_KEY to enable satellite and 3D terrain";
 
   return (
@@ -370,7 +408,7 @@ export default function MapLibreRouteMap({
             type="button"
             onClick={() => setBase("satellite")}
             aria-pressed={base === "satellite"}
-            disabled={!MAPTILER_KEY}
+            disabled={!MAPTILER_KEY || fallbackStyle}
             title={mapTilerHint}
             className={controlClass(base === "satellite")}
           >
@@ -381,13 +419,21 @@ export default function MapLibreRouteMap({
           type="button"
           onClick={() => setIs3D((current) => !current)}
           aria-pressed={is3D}
-          disabled={!MAPTILER_KEY}
+          disabled={!MAPTILER_KEY || fallbackStyle}
           title={mapTilerHint}
           className={`${controlClass(is3D)} bg-white shadow-md dark:bg-[#10251a]`}
         >
           3D
         </button>
       </div>
+      {mapMessage && (
+        <p
+          role="status"
+          className="absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)] rounded-lg bg-white/95 px-3 py-2 text-xs font-medium text-slate-700 shadow dark:bg-[#10251a]/95 dark:text-white/80"
+        >
+          {mapMessage}
+        </p>
+      )}
     </div>
   );
 }
